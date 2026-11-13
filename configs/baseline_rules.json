@@ -1,0 +1,17 @@
+{
+  "normalization": {"lowercase": true, "strip_punctuation": true, "strip_diacritics": false},
+  "model": {
+    "intent_strategy": "keyword",
+    "pronunciation_strategy": "align",
+    "keyword_rules": {
+      "greeting": ["bonjou", "bonswa", "alo", "sak pase"],
+      "ask_time": ["ki lè", "lè li ye"],
+      "ask_price": ["konbyen", "pri", "koute"],
+      "ask_directions": ["ki kote", "rive", "chemen"],
+      "request_repetition": ["repete", "pa konprann"],
+      "send_money": ["voye lajan", "lajan"],
+      "weather_query": ["lapli", "solèy", "tan an"],
+      "request_medical_help": ["doktè", "lopital", "lafyèv", "malad", "fè m mal"]
+    }
+  }
+}

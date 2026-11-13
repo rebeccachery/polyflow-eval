@@ -1,0 +1,7 @@
+{
+  "normalization": {"lowercase": true, "strip_punctuation": true, "strip_diacritics": false},
+  "model": {
+    "intent_strategy": "first_candidate",
+    "pronunciation_strategy": "always_correct"
+  }
+}
