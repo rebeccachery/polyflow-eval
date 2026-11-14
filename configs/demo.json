@@ -1,0 +1,25 @@
+{
+  "seed_data": "data/seed/ht_seed_v0.jsonl",
+  "generation": {
+    "count": 100,
+    "seed": 0,
+    "created_at": "2026-11-10",
+    "strategies": null,
+    "task_types": null
+  },
+  "export": {
+    "exclude_unreviewed": false,
+    "assign_splits": true,
+    "split_salt": "0"
+  },
+  "allow_unreviewed": true,
+  "models": [
+    {"version": "trivial", "config": "configs/baseline_trivial.json"},
+    {"version": "rules", "config": "configs/baseline_rules.json"}
+  ],
+  "report_notes": [
+    "The eight intent labels are illustrative. They are not a Polyflow product taxonomy.",
+    "The keyword rules in configs/baseline_rules.json were written by the same author as the seed sentences, so they fit this data unusually well.",
+    "Pronunciation references were produced by editing text; the 'rules' baseline recovers them by comparing text."
+  ]
+}
