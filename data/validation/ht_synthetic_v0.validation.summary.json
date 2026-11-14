@@ -1,0 +1,81 @@
+{
+  "polyflow_eval_version": "0.5.0",
+  "dataset": "data/synthetic/ht_synthetic_v0.jsonl",
+  "dataset_sha256": "65c5e06112823441679609aacd32701549f3fb913c5c1641d58494630831a1eb",
+  "seed_data": "data/seed/ht_seed_v0.jsonl",
+  "decisions": "data/review/decisions.jsonl",
+  "config": {
+    "disabled_checks": [],
+    "near_duplicate_threshold": 0.9,
+    "severity_overrides": {}
+  },
+  "notes": {
+    "near_duplicate_pairs_within_family": 130
+  },
+  "tasks": 100,
+  "task_verdicts": {
+    "passed": 64,
+    "needs_review": 36
+  },
+  "results": 1002,
+  "by_check": {
+    "schema": {
+      "passed": 100
+    },
+    "unique_task_id": {
+      "passed": 100
+    },
+    "exact_duplicate": {
+      "passed": 100
+    },
+    "near_duplicate": {
+      "passed": 100
+    },
+    "provenance": {
+      "passed": 100
+    },
+    "review_claim": {
+      "passed": 100
+    },
+    "parent_exists": {
+      "passed": 100
+    },
+    "split_leakage": {
+      "skipped": 1
+    },
+    "task_specific": {
+      "passed": 100
+    },
+    "reference_consistency": {
+      "passed": 100
+    },
+    "semantic_review": {
+      "passed": 64,
+      "needs_review": 36
+    },
+    "dataset_manifest": {
+      "passed": 1
+    }
+  },
+  "dataset_level": [
+    {
+      "task_id": "(dataset)",
+      "check_name": "split_leakage",
+      "status": "skipped",
+      "severity": "info",
+      "reason": "no task has a split assigned",
+      "metadata": {}
+    },
+    {
+      "task_id": "(dataset)",
+      "check_name": "dataset_manifest",
+      "status": "passed",
+      "severity": "info",
+      "reason": "dataset and seed data match the hashes in the manifest",
+      "metadata": {
+        "manifest": "data/synthetic/ht_synthetic_v0.manifest.json"
+      }
+    }
+  ],
+  "note": "'passed' means no automatic check objected. It does not mean the task is correct, natural, or reviewed by a human."
+}

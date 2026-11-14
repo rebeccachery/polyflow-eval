@@ -1,0 +1,46 @@
+{
+  "config": {
+    "count": 100,
+    "created_at": "2026-11-10",
+    "generator": "rule_based",
+    "seed": 0,
+    "seed_data": "data/seed/ht_seed_v0.jsonl",
+    "seed_data_sha256": "8d7ed582bb40855c3bb189ad50447c3d410658c2212f4f8a4298104191ac4b1b",
+    "strategies": [
+      "contraction",
+      "politeness_frame",
+      "orthographic_noise",
+      "lexical_substitution",
+      "error_removal",
+      "error_injection"
+    ],
+    "task_types": null
+  },
+  "note": "All tasks are synthetic and unreviewed. Automatic checks are structural only; meaning and label correctness are not verified.",
+  "output_sha256": "65c5e06112823441679609aacd32701549f3fb913c5c1641d58494630831a1eb",
+  "polyflow_eval_version": "0.5.0",
+  "report": {
+    "by_strategy": {
+      "contraction": 14,
+      "error_injection": 11,
+      "error_removal": 13,
+      "lexical_substitution": 25,
+      "orthographic_noise": 20,
+      "politeness_frame": 17
+    },
+    "by_task_type": {
+      "intent_classification": 43,
+      "pronunciation_evaluation": 24,
+      "speech_transcription": 33
+    },
+    "duplicates_dropped": 0,
+    "generated": 100,
+    "rejected": [],
+    "requested": 100,
+    "seed_tasks_considered": 36,
+    "seed_tasks_used": 35,
+    "seed_tasks_without_variations": [
+      "seed-ht-asr-001"
+    ]
+  }
+}
