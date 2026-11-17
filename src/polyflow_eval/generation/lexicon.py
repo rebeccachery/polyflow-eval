@@ -57,6 +57,15 @@ POLITENESS_PREFIXES: dict[str, tuple[str, ...]] = {
     "ht": ("Eskize m",),
 }
 
+# Agent requests: how a tool argument is written in the request when that is
+# not simply the value itself ("tomorrow" is written "demen").
+AGENT_SLOT_SURFACES: dict[str, dict[str, dict[str, str]]] = {
+    "ht": {"day": {"today": "jodi a", "tomorrow": "demen"}},
+}
+# The only arguments the slot_substitution strategy swaps, and the amounts it tries.
+AGENT_SLOTS: tuple[str, ...] = ("city", "day", "recipient", "amount")
+AGENT_AMOUNTS: tuple[int, ...] = (20, 50, 100, 250, 500, 1000, 2000)
+
 # Openers that a politeness frame does not fit ("Hello, how are you, please?").
 GREETING_OPENERS: dict[str, tuple[str, ...]] = {
     "ht": ("bonjou", "bonswa", "alo", "sak pase"),

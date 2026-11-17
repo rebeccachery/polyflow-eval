@@ -12,7 +12,8 @@
       "orthographic_noise",
       "lexical_substitution",
       "error_removal",
-      "error_injection"
+      "error_injection",
+      "slot_substitution"
     ],
     "task_types": null
   },

@@ -18,7 +18,11 @@ from polyflow_eval.generation.base import (
     get_text,
     text_change,
 )
+from polyflow_eval.agent.environment import ENVIRONMENTS, replay
 from polyflow_eval.generation.lexicon import (
+    AGENT_AMOUNTS,
+    AGENT_SLOT_SURFACES,
+    AGENT_SLOTS,
     DETERMINER_FORMS,
     GREETING_OPENERS,
     LEXICON,
@@ -29,6 +33,7 @@ from polyflow_eval.generation.lexicon import (
 from polyflow_eval.text import lowercase_no_punctuation as _lowercase_no_punctuation
 from polyflow_eval.text import strip_diacritics as _strip_diacritics
 from polyflow_eval.schema import (
+    AgentToolUseTask,
     BaseTask,
     Difficulty,
     IntentClassificationTask,
@@ -209,6 +214,11 @@ class LexicalSubstitutionStrategy(Strategy):
     claim = SAME_LABEL_EXPECTED
 
     def applies_to(self, task):
+        # Not for agent tasks: a swapped word may be a tool argument, which
+        # would leave the reference wrong. slot_substitution does that swap
+        # and recomputes the reference.
+        if isinstance(task, AgentToolUseTask):
+            return False
         return get_text(task) is not None and task.language in LEXICON
 
     def variations(self, task):
@@ -377,6 +387,100 @@ class ErrorInjectionStrategy(Strategy):
         return out
 
 
+# --------------------------------------------------------------------------
+# slot_substitution: change one tool argument in an agent request and let the
+# simulated environment recompute the reference
+# --------------------------------------------------------------------------
+
+
+def slot_surface(language: str, slot: str, value) -> str:
+    """How an argument value is written in a request."""
+    return AGENT_SLOT_SURFACES.get(language, {}).get(slot, {}).get(value, str(value))
+
+
+def recompute_answer_values(task: AgentToolUseTask, new_calls: list[dict]):
+    """The required answer values after the reference calls change.
+
+    Each value the parent requires is traced to the result field it came from
+    (for example call 0, ``condition``); the same field is then read from the
+    new results. Returns None if the new calls do not all succeed or a parent
+    value cannot be traced.
+    """
+    tools = task.input.available_tools
+    old = replay(task.input.environment, tools, task.reference.tool_calls).result_values()
+    session = replay(task.input.environment, tools, new_calls)
+    if any(not record.result.ok for record in session.records):
+        return None
+    new = {(index, name): value for index, name, value in session.result_values()}
+    values = []
+    for required in task.reference.answer_must_include:
+        source = next(((index, name) for index, name, value in old if value == required), None)
+        if source is None or source not in new:
+            return None
+        values.append(new[source])
+    return values
+
+
+class SlotSubstitutionStrategy(Strategy):
+    """Swap one argument value in the request, e.g. another city or amount.
+
+    The meaning changes on purpose, so the reference is not copied: the new
+    call is run in the simulated environment and the expected call and the
+    required answer values are taken from that run.
+
+    Only tasks with exactly one reference call are varied. With several
+    calls, a later argument can depend on an earlier result (convert, then
+    send the converted amount), and swapping one value would leave the other
+    stale.
+    """
+
+    name = "slot_substitution"
+    claim = REFERENCE_RECOMPUTED
+
+    def applies_to(self, task):
+        return (
+            isinstance(task, AgentToolUseTask)
+            and len(task.reference.tool_calls) == 1
+            and task.input.environment in ENVIRONMENTS
+        )
+
+    def variations(self, task):
+        text = task.input.user_request
+        call = task.reference.tool_calls[0]
+        spec = ENVIRONMENTS[task.input.environment].tools.get(call.tool)
+        if spec is None:
+            return []
+        out = []
+        for parameter in spec.parameters:
+            slot = parameter.name
+            if slot not in AGENT_SLOTS or slot not in call.arguments:
+                continue
+            current = call.arguments[slot]
+            old_surface = slot_surface(task.language, slot, current)
+            matches = list(re.finditer(_word(old_surface), text))
+            if len(matches) != 1:
+                continue  # not written this way in the request (e.g. a number in words)
+            match = matches[0]
+            for value in parameter.choices or AGENT_AMOUNTS:
+                if value == current:
+                    continue
+                new_surface = slot_surface(task.language, slot, value)
+                new_call = {"tool": call.tool, "arguments": {**call.arguments, slot: value}}
+                required = recompute_answer_values(task, [new_call])
+                if required is None or any("." in v for v in required):
+                    # The call fails, or a result is not a whole number. Whole
+                    # numbers keep the answer check to one written form.
+                    continue
+                new_input = task.input.model_dump(mode="json")
+                new_input["user_request"] = text[: match.start()] + new_surface + text[match.end() :]
+                changes = {
+                    "input": new_input,
+                    "reference": {"tool_calls": [new_call], "answer_must_include": required},
+                }
+                out.append(Variation(changes, {"slot": slot, "replaced": old_surface, "with": new_surface}))
+        return out
+
+
 # Canonical order. The generator always applies strategies in this order, so
 # the order they are named in a config or on the command line does not matter.
 ALL_STRATEGIES: tuple[Strategy, ...] = (
@@ -386,5 +490,6 @@ ALL_STRATEGIES: tuple[Strategy, ...] = (
     LexicalSubstitutionStrategy(),
     ErrorRemovalStrategy(),
     ErrorInjectionStrategy(),
+    SlotSubstitutionStrategy(),
 )
 STRATEGY_NAMES: tuple[str, ...] = tuple(s.name for s in ALL_STRATEGIES)

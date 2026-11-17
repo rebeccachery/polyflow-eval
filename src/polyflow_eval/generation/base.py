@@ -10,6 +10,7 @@ from datetime import date
 from typing import Optional
 
 from polyflow_eval.schema import (
+    AgentToolUseTask,
     AuthoringMethod,
     BaseTask,
     DataSource,
@@ -84,6 +85,8 @@ def get_text(task: BaseTask) -> Optional[str]:
         return task.reference.transcript
     if isinstance(task, IntentClassificationTask):
         return task.input.text
+    if isinstance(task, AgentToolUseTask):
+        return task.input.user_request
     return None
 
 
@@ -98,6 +101,10 @@ def text_change(task: BaseTask, new_text: str) -> dict:
     if isinstance(task, IntentClassificationTask):
         new_input = task.input.model_dump(mode="json")
         new_input["text"] = new_text
+        return {"input": new_input}
+    if isinstance(task, AgentToolUseTask):
+        new_input = task.input.model_dump(mode="json")
+        new_input["user_request"] = new_text
         return {"input": new_input}
     raise TypeError(f"{task.task_type.value} tasks have no rewritable text")
 

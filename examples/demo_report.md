@@ -39,7 +39,7 @@ Export: 100 of 100 tasks kept; excluded: none. Unreviewed tasks kept; splits ass
 | Generator | rule_based |
 | Random seed | 0 |
 | Requested / generated | 100 / 100 |
-| Strategies | contraction, politeness_frame, orthographic_noise, lexical_substitution, error_removal, error_injection |
+| Strategies | contraction, politeness_frame, orthographic_noise, lexical_substitution, error_removal, error_injection, slot_substitution |
 | Task types | all |
 | created_at | 2026-11-10 |
 | Seed data | data/seed/ht_seed_v0.jsonl (sha256 8d7ed582bb40…) |
