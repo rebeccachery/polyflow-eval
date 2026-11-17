@@ -20,7 +20,12 @@ from polyflow_eval.review import (
     load_decisions,
     record_decision,
 )
-from polyflow_eval.schema import BaseTask, IntentClassificationTask, PronunciationEvaluationTask
+from polyflow_eval.schema import (
+    AgentToolUseTask,
+    BaseTask,
+    IntentClassificationTask,
+    PronunciationEvaluationTask,
+)
 from polyflow_eval.validation import (
     CHECK_NAMES,
     DATASET_LEVEL,
@@ -206,6 +211,12 @@ def _run_validation(args, config: ValidationConfig):
 
 
 def _reference_line(task: BaseTask) -> str:
+    if isinstance(task, AgentToolUseTask):
+        calls = "; ".join(
+            f"{c.tool}({', '.join(f'{k}={v!r}' for k, v in c.arguments.items())})" for c in task.reference.tool_calls
+        )
+        must = ", ".join(task.reference.answer_must_include) or "nothing specific"
+        return f"calls: {calls or 'none'}   answer must state: {must}"
     if isinstance(task, IntentClassificationTask):
         return f"intent = {task.reference.intent}"
     if isinstance(task, PronunciationEvaluationTask):

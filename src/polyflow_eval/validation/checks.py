@@ -19,6 +19,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable, Mapping, Optional
 
+from polyflow_eval.agent.environment import ENVIRONMENTS, replay
 from polyflow_eval.generation.base import content_key, get_text
 from polyflow_eval.generation.lexicon import (
     LEXICON,
@@ -30,6 +31,7 @@ from polyflow_eval.generation.pipeline import file_sha256, manifest_path_for
 from polyflow_eval.generation.strategies import ContractionStrategy
 from polyflow_eval.review import APPROVE, Decision, current_decision
 from polyflow_eval.schema import (
+    AgentToolUseTask,
     AuthoringMethod,
     BaseTask,
     DataSource,
@@ -419,7 +421,19 @@ def _text_fields(task: BaseTask) -> dict[str, str]:
         if task.input.attempt_text:
             fields["input.attempt_text"] = task.input.attempt_text
         return fields
+    if isinstance(task, AgentToolUseTask):
+        return {"input.user_request": task.input.user_request}
     return {}
+
+
+def _agent_environment_problems(task: AgentToolUseTask) -> list[str]:
+    environment = ENVIRONMENTS.get(task.input.environment)
+    if environment is None:
+        return [f"unknown environment '{task.input.environment}'; known: {', '.join(sorted(ENVIRONMENTS))}"]
+    missing = [name for name in task.input.available_tools if name not in environment.tools]
+    if missing:
+        return [f"environment '{environment.name}' has no tool named: {', '.join(missing)}"]
+    return []
 
 
 def check_task_specific(ctx: Context) -> list[ValidationResult]:
@@ -453,6 +467,10 @@ def check_task_specific(ctx: Context) -> list[ValidationResult]:
                         )
                     )
 
+        if isinstance(task, AgentToolUseTask):
+            for reason in _agent_environment_problems(task):
+                found.append(ctx.problem(task.task_id, name, Status.FAILED, reason))
+
         parent = ctx.parent_of(task) if _is_synthetic(task) else None
         if parent is not None and parent.task_type is task.task_type:
             audio = getattr(task.input, "audio_uri", None)
@@ -466,6 +484,14 @@ def check_task_specific(ctx: Context) -> list[ValidationResult]:
             if isinstance(task, PronunciationEvaluationTask):
                 if task.input.target_text != parent.input.target_text:
                     reason = "target_text differs from the parent's; pronunciation variations only change the attempt"
+                    found.append(ctx.problem(task.task_id, name, Status.FAILED, reason))
+            if isinstance(task, AgentToolUseTask):
+                same = (
+                    task.input.environment == parent.input.environment
+                    and task.input.available_tools == parent.input.available_tools
+                )
+                if not same:
+                    reason = "environment or available_tools differ from the parent's; a variation must keep the same tools"
                     found.append(ctx.problem(task.task_id, name, Status.FAILED, reason))
 
         results.extend(found or [ctx.passed(task, name, "no task-specific problem found")])
@@ -542,7 +568,57 @@ def _verify_error_injection(task, parent) -> Optional[str]:
     return None
 
 
+def _verify_slot_substitution(task, parent) -> Optional[str]:
+    params = task.provenance.generator.params
+    slot, old, new = params.get("slot"), params.get("replaced"), params.get("with")
+    if not all(isinstance(v, str) for v in (slot, old, new)):
+        return "the slot and the replaced/with values are not recorded"
+    parent_text, text = get_text(parent), get_text(task)
+    if not any(
+        parent_text[: m.start()] + new + parent_text[m.end() :] == text
+        for m in re.finditer(re.escape(old), parent_text)
+    ):
+        return f"the request is not the parent's with one '{old}' replaced by '{new}'"
+    mine, theirs = task.reference.tool_calls, parent.reference.tool_calls
+    if [c.tool for c in mine] != [c.tool for c in theirs]:
+        return "the reference calls different tools than the parent's reference"
+    changed = sorted(
+        {key for a, b in zip(mine, theirs) for key in set(a.arguments) | set(b.arguments)
+         if a.arguments.get(key) != b.arguments.get(key)}
+    )
+    if changed != [slot]:
+        return f"the reference arguments that changed are {changed or 'none'}, not only '{slot}'"
+    return None
+
+
+def _agent_reference_problems(task: AgentToolUseTask) -> list[tuple[Status, str]]:
+    """Replay the reference calls in the simulated environment.
+
+    This is what makes an agent reference checkable by machine: the calls must
+    run without error, and every value the answer must state has to be
+    something those calls actually return.
+    """
+    if _agent_environment_problems(task):
+        return [(Status.SKIPPED, "the environment or its tools are unknown (see task_specific), so the reference cannot be replayed")]
+    session = replay(task.input.environment, task.input.available_tools, task.reference.tool_calls)
+    problems = []
+    for index, record in enumerate(session.records):
+        if not record.result.ok:
+            reason = f"reference call {index} ({record.tool}) does not run: {record.result.error}"
+            problems.append((Status.FAILED, reason))
+    returned = {value for _, _, value in session.result_values()}
+    for value in task.reference.answer_must_include:
+        if value not in returned:
+            reason = f"answer_must_include value '{value}' is not returned by any reference call"
+            problems.append((Status.FAILED, reason))
+    if task.reference.tool_calls and not task.reference.answer_must_include:
+        reason = "the reference calls tools but names no value the answer must state, so the final answer cannot be checked"
+        problems.append((Status.NEEDS_REVIEW, reason))
+    return problems
+
+
 VERIFIERS: dict[str, Callable] = {
+    "slot_substitution": _verify_slot_substitution,
     "orthographic_noise": _verify_orthographic_noise,
     "contraction": _verify_contraction,
     "politeness_frame": _verify_politeness_frame,
@@ -575,8 +651,15 @@ def check_reference_consistency(ctx: Context) -> list[ValidationResult]:
                 )
                 found.append(ctx.problem(task.task_id, name, Status.FAILED, reason, conflicts_with=others))
 
+        seed_ok = "seed task: consistent at schema level; nothing to compare against"
+        if isinstance(task, AgentToolUseTask):
+            for status, reason in _agent_reference_problems(task):
+                severity = Severity.ERROR if status is Status.FAILED else Severity.INFO if status is Status.SKIPPED else Severity.WARNING
+                found.append(ctx.problem(task.task_id, name, status, reason, severity))
+            seed_ok = "seed task: the reference calls run in the simulated environment and return every required answer value"
+
         if not _is_synthetic(task):
-            results.extend(found or [ctx.passed(task, name, "seed task: consistent at schema level; nothing to compare against")])
+            results.extend(found or [ctx.passed(task, name, seed_ok)])
             continue
 
         parent = ctx.parent_of(task)
@@ -598,6 +681,13 @@ def check_reference_consistency(ctx: Context) -> list[ValidationResult]:
             found.append(ctx.problem(task.task_id, name, Status.FAILED, reason))
 
         strategy = task.provenance.generator.strategy
+        if (
+            isinstance(task, AgentToolUseTask)
+            and strategy != "slot_substitution"
+            and task.reference != parent.reference
+        ):
+            reason = "the reference differs from the parent's, but this strategy only rewords the request"
+            found.append(ctx.problem(task.task_id, name, Status.FAILED, reason, strategy=strategy))
         verifier = VERIFIERS.get(strategy)
         if verifier is None:
             reason = f"no rule exists to check edits made by strategy '{strategy}'"
@@ -639,6 +729,8 @@ def check_semantic_review(ctx: Context) -> list[ValidationResult]:
             claim = params.get("claim")
             if prov.generator.strategy == "error_injection":
                 reason = "the added pronunciation error is simulated; a person should confirm it is realistic"
+            elif prov.generator.strategy == "slot_substitution":
+                reason = "a value in the request was swapped and the reference recomputed; a person should confirm the request still reads naturally"
             elif claim == "same_label_expected":
                 reason = "a word was swapped, changing the meaning; a person should confirm the sentence is natural and the reference still fits"
             elif claim not in ("same_meaning_expected", "reference_recomputed"):
