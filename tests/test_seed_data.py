@@ -29,7 +29,8 @@ def test_seed_is_haitian_creole(seed):
 
 def test_seed_covers_every_task_type_and_difficulty(seed):
     cells = Counter((t.task_type, t.difficulty) for t in seed)
-    for task_type in TaskType:
+    # Agent tasks have their own seed file (ht_agent_seed_v0.jsonl, see test_agent.py).
+    for task_type in set(TaskType) - {TaskType.AGENT_TOOL_USE}:
         for difficulty in Difficulty:
             assert cells[(task_type, difficulty)] >= 1, (task_type, difficulty)
 

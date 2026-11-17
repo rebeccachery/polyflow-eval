@@ -10,6 +10,7 @@ from polyflow_eval.dataset import (
 )
 from polyflow_eval.version import __version__
 from polyflow_eval.schema import (
+    AgentToolUseTask,
     AuthoringMethod,
     DataSource,
     Difficulty,
@@ -24,6 +25,7 @@ from polyflow_eval.schema import (
 
 
 __all__ = [
+    "AgentToolUseTask",
     "AuthoringMethod",
     "DataSource",
     "DatasetValidationError",

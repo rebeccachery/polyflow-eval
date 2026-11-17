@@ -41,6 +41,7 @@ class TaskType(str, Enum):
     SPEECH_TRANSCRIPTION = "speech_transcription"
     INTENT_CLASSIFICATION = "intent_classification"
     PRONUNCIATION_EVALUATION = "pronunciation_evaluation"
+    AGENT_TOOL_USE = "agent_tool_use"
 
 
 class Difficulty(str, Enum):
@@ -116,6 +117,7 @@ Text = Annotated[str, AfterValidator(_check_text)]
 TaskId = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=64)]
 LanguageTag = Annotated[str, Field(pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")]
 IntentLabel = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
+ToolName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
 MetadataValue = Union[str, int, float, bool, None, list[str]]
 
 
@@ -405,11 +407,79 @@ class PronunciationEvaluationTask(BaseTask):
 
 
 # --------------------------------------------------------------------------
+# agent_tool_use
+# --------------------------------------------------------------------------
+
+# bool is listed first so that JSON true/false is never read as a number.
+ArgumentValue = Union[bool, int, float, str]
+
+
+class ToolCall(StrictModel):
+    """One call to a tool: its name and its arguments."""
+
+    tool: ToolName
+    arguments: dict[str, ArgumentValue] = Field(default_factory=dict)
+
+
+class AgentToolUseInput(StrictModel):
+    # What the user asks, in the task's language.
+    user_request: Text
+    # Name of a simulated environment in polyflow_eval.agent.environment. It
+    # fixes the tools' behaviour and the starting state, so the task record
+    # stays small. The schema does not check that the name exists; the
+    # 'task_specific' validation check does.
+    environment: ToolName
+    available_tools: list[ToolName] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_unique(self) -> "AgentToolUseInput":
+        if len(set(self.available_tools)) != len(self.available_tools):
+            raise ValueError("'available_tools' contains duplicates")
+        return self
+
+
+class AgentToolUseReference(StrictModel):
+    # The calls a correct agent makes. An empty list means "answer without
+    # calling any tool".
+    tool_calls: list[ToolCall] = Field(default_factory=list, max_length=5)
+    # Values the final answer must state. They come from the tool results, so
+    # an agent cannot know them without making the calls.
+    answer_must_include: list[Text] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_unique(self) -> "AgentToolUseReference":
+        if len(set(self.answer_must_include)) != len(self.answer_must_include):
+            raise ValueError("'answer_must_include' contains duplicates")
+        return self
+
+
+class AgentToolUseTask(BaseTask):
+    task_type: Literal[TaskType.AGENT_TOOL_USE]
+    input: AgentToolUseInput
+    reference: AgentToolUseReference
+
+    @model_validator(mode="after")
+    def _check_reference_tools_available(self) -> "AgentToolUseTask":
+        for call in self.reference.tool_calls:
+            if call.tool not in self.input.available_tools:
+                raise ValueError(
+                    f"reference.tool_calls uses '{call.tool}', which is not one of "
+                    f"input.available_tools {self.input.available_tools}"
+                )
+        return self
+
+
+# --------------------------------------------------------------------------
 # Union of all task types
 # --------------------------------------------------------------------------
 
 EvalTask = Annotated[
-    Union[SpeechTranscriptionTask, IntentClassificationTask, PronunciationEvaluationTask],
+    Union[
+        SpeechTranscriptionTask,
+        IntentClassificationTask,
+        PronunciationEvaluationTask,
+        AgentToolUseTask,
+    ],
     Field(discriminator="task_type"),
 ]
 
