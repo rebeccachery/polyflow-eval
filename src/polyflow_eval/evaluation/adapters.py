@@ -15,6 +15,8 @@ Output format per task type (``Prediction.output``):
 - intent_classification:    ``{"intent": "<one of the task's candidate_intents>"}``
 - pronunciation_evaluation: ``{"word_labels": [...]}``, one label per target
   word, each of ``correct``, ``mispronounced``, ``missing``, ``unclear``
+- agent_tool_use:           ``{"tool_calls": [{"tool": ..., "arguments": {...}}],
+  "final_answer": "..."}`` (see ``polyflow_eval.agent.adapters``)
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Union
 
+from polyflow_eval.agent.scoring import validate_agent_output
 from polyflow_eval.evaluation.metrics import (
     DELETE,
     MATCH,
@@ -37,6 +40,7 @@ from polyflow_eval.evaluation.metrics import (
     target_word_count,
 )
 from polyflow_eval.schema import (
+    AgentToolUseTask,
     BaseTask,
     IntentClassificationTask,
     PronunciationEvaluationTask,
@@ -117,6 +121,8 @@ def validate_output(task: BaseTask, output) -> Optional[str]:
         bad = sorted({str(label) for label in labels if label not in WORD_LABELS})
         if bad:
             return f"unknown word label(s): {', '.join(bad)}; expected one of {', '.join(WORD_LABELS)}"
+    elif isinstance(task, AgentToolUseTask):
+        return validate_agent_output(output)
     else:
         return f"no output format is defined for task type '{task.task_type.value}'"
     return None

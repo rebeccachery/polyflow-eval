@@ -1,0 +1,4 @@
+{
+  "task_types": ["agent_tool_use"],
+  "model": {"strategy": "keyword"}
+}

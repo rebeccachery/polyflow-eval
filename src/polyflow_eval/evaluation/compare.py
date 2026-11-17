@@ -9,6 +9,7 @@ PRIMARY_SCORE = {
     "speech_transcription": ("wer", False),
     "intent_classification": ("correct", True),
     "pronunciation_evaluation": ("word_accuracy", True),
+    "agent_tool_use": ("task_completed", True),
 }
 
 # Aggregate metrics shown in a comparison, per task type.
@@ -16,6 +17,10 @@ HEADLINE_METRICS = {
     "speech_transcription": ["wer", "cer", "abstention_rate", "failure_rate"],
     "intent_classification": ["accuracy", "macro_precision", "macro_recall", "macro_f1", "abstention_rate", "failure_rate"],
     "pronunciation_evaluation": ["word_accuracy", "missing_or_unclear_rate", "abstention_rate", "failure_rate"],
+    "agent_tool_use": [
+        "task_completion_rate", "tool_selection_accuracy", "tool_argument_accuracy", "final_state_accuracy",
+        "final_answer_accuracy", "invalid_tool_calls", "unnecessary_tool_calls", "abstention_rate", "failure_rate",
+    ],
 }
 
 

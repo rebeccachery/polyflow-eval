@@ -8,6 +8,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from polyflow_eval.agent.baseline import BaselineAgent
 from polyflow_eval.cli_qc import CliError
 from polyflow_eval.dataset import DatasetValidationError, load_dataset
 from polyflow_eval.evaluation import (
@@ -25,7 +26,7 @@ from polyflow_eval.generation.pipeline import file_sha256
 from polyflow_eval.schema import TaskType
 
 DEFAULT_DATASET = "data/exports/ht_synthetic_v0.jsonl"
-MODELS = ("baseline", "precomputed")
+MODELS = ("baseline", "agent-baseline", "precomputed")
 
 
 def add_parsers(sub) -> None:
@@ -82,6 +83,8 @@ def _cmd_evaluate(args) -> int:
 
         if args.model == "baseline":
             adapter = BaselineAdapter(config.model, version=args.model_version)
+        elif args.model == "agent-baseline":
+            adapter = BaselineAgent(config.model, version=args.model_version)
         else:
             if not args.predictions or not args.model_version:
                 raise CliError("--model precomputed needs --predictions FILE and --model-version")
@@ -114,12 +117,20 @@ def _cmd_evaluate(args) -> int:
         "speech_transcription": ["wer", "cer", "wer_answered_only", "cer_answered_only"],
         "intent_classification": ["accuracy", "macro_precision", "macro_recall", "macro_f1"],
         "pronunciation_evaluation": ["word_accuracy", "missing_or_unclear_rate"],
+        "agent_tool_use": [
+            "task_completion_rate", "tool_selection_accuracy", "tool_argument_accuracy",
+            "final_state_accuracy", "final_answer_accuracy", "invalid_tool_calls", "unnecessary_tool_calls",
+        ],
     }
     for task_type, metrics in summary["metrics"].items():
         print(f"\n{task_type}  ({metrics['tasks']} tasks: {metrics['answered']} answered, "
               f"{metrics['abstained']} abstained, {metrics['failed']} failed)")
         for name in shown[task_type] + ["abstention_rate"]:
             print(f"  {name:<28}{_fmt(metrics[name]):>10}")
+        if metrics.get("failure_counts"):
+            print("  tasks per failure (a task can have several; all are in per_task_metrics.jsonl)")
+            for code, count in metrics["failure_counts"].items():
+                print(f"    {code:<26}{count:>10}")
 
     failed = [p for p in run.predictions if p["status"] == "failed"]
     if failed:

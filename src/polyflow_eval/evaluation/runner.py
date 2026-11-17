@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Sequence, Union
 
+from polyflow_eval.agent.scoring import aggregate_agent, score_agent_task
 from polyflow_eval.dataset import filter_tasks
 from polyflow_eval.evaluation.adapters import (
     STATUS_ABSTAINED,
@@ -29,6 +30,7 @@ from polyflow_eval.evaluation.metrics import (
     word_label_counts,
 )
 from polyflow_eval.schema import (
+    AgentToolUseTask,
     BaseTask,
     IntentClassificationTask,
     PronunciationEvaluationTask,
@@ -160,6 +162,10 @@ def score_task(task: BaseTask, prediction: Prediction, normalization: Normalizat
             "reference_missing": counts.reference_missing,
             "has_audio": task.input.audio_uri is not None,
         }
+    if isinstance(task, AgentToolUseTask):
+        # Deterministic checks only. A failed episode may still carry the
+        # calls made before the failure, so the output is passed either way.
+        return score_agent_task(task, prediction.status, prediction.output)
     return {}
 
 
@@ -232,6 +238,8 @@ def aggregate(task_type: str, rows: list[dict]) -> dict:
             target_words=everything.words,
             tasks_scored_from_text=sum(1 for r in rows if not r["metrics"]["has_audio"]),
         )
+    elif task_type == TaskType.AGENT_TOOL_USE.value:
+        result.update(aggregate_agent(rows))
     return result
 
 
@@ -255,6 +263,23 @@ def _caveats(tasks: Sequence[BaseTask], metrics: dict) -> list[str]:
             f"{pron['tasks_scored_from_text']} of {pron['tasks']} pronunciation tasks use a written "
             "attempt instead of audio; scores on them measure text comparison, not listening."
         )
+    agent = metrics.get(TaskType.AGENT_TOOL_USE.value)
+    if agent:
+        environments = sorted({t.input.environment for t in tasks if isinstance(t, AgentToolUseTask)})
+        caveats.append(
+            f"Agent tasks ran against simulated tools ({', '.join(environments)}) with invented data; "
+            "the scores say nothing about behaviour with real services."
+        )
+        caveats.append(
+            "Agent scores come from deterministic checks only. No model-judged or human-judged check "
+            "(language, naturalness, unsupported claims) was run."
+        )
+        unchecked = agent["tasks"] - agent["tasks_with_checkable_answer"]
+        if unchecked:
+            caveats.append(
+                f"{unchecked} of {agent['tasks']} agent tasks name no value the answer must state; "
+                "on them the final answer is only checked for not being empty."
+            )
     for task_type, m in metrics.items():
         if 0 < m["tasks"] < 100:
             caveats.append(f"{task_type}: only {m['tasks']} tasks; small differences are not meaningful.")
