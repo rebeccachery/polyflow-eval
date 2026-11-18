@@ -116,10 +116,14 @@ def _cmd_demo(args) -> int:
     out = Path(args.output)
     _prepare_output(out)
 
-    generated = out / "synthetic" / "ht_synthetic_v0.jsonl"
-    validation = out / "validation" / "ht_synthetic_v0.validation.jsonl"
+    # Optional config keys, so the same demo can run another dataset and adapter
+    # (configs/agent_demo.json): "dataset_name" and "model".
+    stem = config.get("dataset_name", "ht_synthetic_v0")
+    model_kind = config.get("model", "baseline")
+    generated = out / "synthetic" / f"{stem}.jsonl"
+    validation = out / "validation" / f"{stem}.validation.jsonl"
     decisions = out / "review" / "decisions.jsonl"  # intentionally absent: no human review in the demo
-    export = out / "export" / "ht_synthetic_v0.jsonl"
+    export = out / "export" / f"{stem}.jsonl"
     gen, exp = config["generation"], config.get("export", {})
 
     steps = [
@@ -141,10 +145,10 @@ def _cmd_demo(args) -> int:
     ]
     run_dirs = []
     for model in config["models"]:
-        run_dir = out / "runs" / f"baseline-{model['version']}"
+        run_dir = out / "runs" / f"{model_kind}-{model['version']}"
         run_dirs.append(run_dir)
-        steps.append((f"Evaluate baseline '{model['version']}'", [
-            "evaluate", "--model", "baseline", "--dataset", str(export), "--config", model["config"],
+        steps.append((f"Evaluate {model_kind} '{model['version']}'", [
+            "evaluate", "--model", model_kind, "--dataset", str(export), "--config", model["config"],
             "--model-version", model["version"], "--output", str(run_dir),
             *(["--allow-unreviewed"] if config.get("allow_unreviewed") else []),
         ]))

@@ -28,6 +28,7 @@ from polyflow_eval.generation.base import get_text
 from polyflow_eval.generation.pipeline import file_sha256, manifest_path_for
 from polyflow_eval.review import APPROVE, REJECT, current_decision, latest_decisions, load_decisions
 from polyflow_eval.schema import (
+    AgentToolUseTask,
     AuthoringMethod,
     BaseTask,
     IntentClassificationTask,
@@ -40,7 +41,15 @@ from polyflow_eval.version import __version__
 
 PathLike = Union[str, Path]
 
-TASK_TYPES = ("speech_transcription", "intent_classification", "pronunciation_evaluation")
+TASK_TYPES = ("speech_transcription", "intent_classification", "pronunciation_evaluation", "agent_tool_use")
+# Column headings: (dataset table, model table).
+TASK_TYPE_COLUMNS = {
+    "speech_transcription": ("Transcription", "Transcription WER ↓"),
+    "intent_classification": ("Intent", "Intent accuracy ↑"),
+    "pronunciation_evaluation": ("Pronunciation", "Pronunciation word accuracy ↑"),
+    "agent_tool_use": ("Agent", "Agent task completion ↑"),
+}
+SPEECH_TASK_TYPES = TASK_TYPES[:3]
 DIFFICULTIES = ("easy", "medium", "hard")
 
 # Main score per task type: (metric name, higher is better, per-task field).
@@ -48,6 +57,7 @@ PRIMARY = {
     "speech_transcription": ("wer", False, "wer"),
     "intent_classification": ("accuracy", True, "correct"),
     "pronunciation_evaluation": ("word_accuracy", True, "word_accuracy"),
+    "agent_tool_use": ("task_completion_rate", True, "task_completed"),
 }
 DETAIL_METRICS = {
     "speech_transcription": ["wer", "cer", "wer_answered_only", "cer_answered_only", "abstention_rate", "failure_rate"],
@@ -58,6 +68,11 @@ DETAIL_METRICS = {
     "pronunciation_evaluation": [
         "word_accuracy", "missing_or_unclear_rate", "reference_missing_rate",
         "word_accuracy_answered_only", "abstention_rate", "failure_rate",
+    ],
+    "agent_tool_use": [
+        "task_completion_rate", "tool_selection_accuracy", "tool_argument_accuracy", "final_state_accuracy",
+        "final_answer_accuracy", "tool_calls", "invalid_tool_calls", "unnecessary_tool_calls",
+        "tasks_with_any_failure", "abstention_rate", "failure_rate",
     ],
 }
 SMALL_SET = 100  # below this many tasks of a type, the report warns that differences are noisy
@@ -189,7 +204,7 @@ def _per_task_score(row: dict) -> Optional[float]:
     task_type = row["task_type"]
     field_name = PRIMARY[task_type][2]
     value = row["metrics"].get(field_name)
-    if task_type == "intent_classification":
+    if task_type in ("intent_classification", "agent_tool_use"):
         return 1.0 if value else 0.0
     return value
 
@@ -224,7 +239,25 @@ def _describe_case(task: BaseTask, prediction: dict, row: dict) -> dict:
         case["input"] = f"target: {task.input.target_text} / attempt: {task.input.attempt_text}"
         case["reference"] = " ".join(reference_word_labels(task))
         case["prediction"] = " ".join(output["word_labels"]) if status == "ok" else None
+    elif isinstance(task, AgentToolUseTask):
+        case["input"] = task.input.user_request
+        case["reference"] = _calls_line(c.model_dump(mode="json") for c in task.reference.tool_calls)
+        if task.reference.answer_must_include:
+            case["reference"] += f"; answer must state: {', '.join(task.reference.answer_must_include)}"
+        if status == "ok":
+            case["prediction"] = f"{_calls_line(output['tool_calls'])}; answer: {output['final_answer']}"
+        else:
+            case["prediction"] = None
+        case["failures"] = row["metrics"]["failures"]
     return case
+
+
+def _calls_line(calls) -> str:
+    parts = [
+        f"{c['tool']}({', '.join(f'{k}={json.dumps(v, ensure_ascii=False)}' for k, v in c['arguments'].items())})"
+        for c in calls
+    ]
+    return "calls: " + ("; ".join(parts) or "none")
 
 
 def _failure_cases(run: EvalRun, tasks_by_id: dict, limit: int) -> dict:
@@ -304,6 +337,25 @@ def _limitations(data: dict) -> list[str]:
             f"{evaluated['pronunciation_text_only']} pronunciation tasks give a written attempt instead "
             "of a recording. Scores on them measure text comparison, not listening."
         )
+    agent_tasks = evaluated["by_task_type"].get("agent_tool_use", 0)
+    if agent_tasks:
+        items.append(
+            "Agent tasks ran against simulated tools with invented data. The scores say nothing about "
+            "behaviour with real services."
+        )
+        items.append(
+            "Agent scores come from deterministic checks only: which tools were called, with which "
+            "arguments, the resulting state, and whether the answer states the required values. No "
+            "model-judged or human-judged check (language, naturalness, unsupported claims) was run."
+        )
+        agent_metrics = next((r["metrics"]["agent_tool_use"] for r in data["runs"] if "agent_tool_use" in r["metrics"]), None)
+        if agent_metrics:
+            unchecked = agent_metrics["tasks"] - agent_metrics["tasks_with_checkable_answer"]
+            if unchecked:
+                items.append(
+                    f"{unchecked} of {agent_metrics['tasks']} agent tasks name no value the answer must "
+                    "state; on them the final answer is only checked for not being empty."
+                )
     for task_type, n in sorted(evaluated["by_task_type"].items()):
         if n < SMALL_SET:
             items.append(f"Only {n} {task_type} tasks were evaluated; small differences between runs are noise.")
@@ -517,17 +569,21 @@ def _section_summary(data: dict) -> list[str]:
 def _section_datasets(data: dict) -> list[str]:
     lines = ["## Datasets", ""]
     rows = []
-    for name, key in (("Seed", "seed_dataset"), ("Generated", "generated_dataset"), ("Evaluated", "evaluated_dataset")):
-        profile = data.get(key)
-        if not profile:
-            continue
+    profiles = [
+        (name, data[key])
+        for name, key in (("Seed", "seed_dataset"), ("Generated", "generated_dataset"), ("Evaluated", "evaluated_dataset"))
+        if data.get(key)
+    ]
+    shown_types = _shown_task_types(set().union(*(p["by_task_type"] for _, p in profiles)))
+    for name, profile in profiles:
         t = profile["by_task_type"]
         rows.append([
             name, f"`{profile['path']}`", profile["tasks"],
-            t.get("speech_transcription", 0), t.get("intent_classification", 0), t.get("pronunciation_evaluation", 0),
+            *[t.get(task_type, 0) for task_type in shown_types],
             _counts_line(profile["by_review_status"]),
         ])
-    lines += [_table(["Dataset", "File", "Tasks", "Transcription", "Intent", "Pronunciation", "Review status"], rows), ""]
+    headings = [TASK_TYPE_COLUMNS[task_type][0] for task_type in shown_types]
+    lines += [_table(["Dataset", "File", "Tasks", *headings, "Review status"], rows), ""]
 
     evaluated = data["evaluated_dataset"]
     lines += ["Evaluated tasks by task type and difficulty:", ""]
@@ -537,10 +593,13 @@ def _section_datasets(data: dict) -> list[str]:
         if row:
             table_rows.append([task_type] + [row.get(d, 0) for d in DIFFICULTIES] + [sum(row.values())])
     lines += [_table(["Task type", *DIFFICULTIES, "total"], table_rows), ""]
-    lines.append(
-        f"Splits: {_counts_line(evaluated['by_split'])}. Audio: {evaluated['tasks_with_audio']} of "
-        f"{evaluated['audio_based_tasks']} audio-based tasks have a recording."
-    )
+    splits = f"Splits: {_counts_line(evaluated['by_split'])}."
+    if evaluated["audio_based_tasks"]:
+        splits += (
+            f" Audio: {evaluated['tasks_with_audio']} of "
+            f"{evaluated['audio_based_tasks']} audio-based tasks have a recording."
+        )
+    lines.append(splits)
     export = data.get("export")
     if export:
         c = export["counts"]
@@ -632,24 +691,37 @@ def _section_review(data: dict) -> list[str]:
     return lines
 
 
+def _shown_task_types(present: set) -> list[str]:
+    """Task types that get a table column: the three speech types always
+    (so speech reports keep their layout), the agent type only when present."""
+    any_speech = bool(present & set(SPEECH_TASK_TYPES))
+    return [t for t in TASK_TYPES if (any_speech and t in SPEECH_TASK_TYPES) or t in present]
+
+
 def _section_models(data: dict) -> list[str]:
     lines = ["## Model runs", ""]
     rows = []
+    shown_types = _shown_task_types(set().union(*(run["metrics"] for run in data["runs"])))
     for run in data["runs"]:
         c = run["counts"]
         primaries = []
-        for task_type in TASK_TYPES:
+        for task_type in shown_types:
             m = run["metrics"].get(task_type)
             primaries.append(_fmt(m[PRIMARY[task_type][0]]) if m else "n/a")
         rows.append([run["label"], f"`{run['run_id']}`", c["tasks"], c["ok"], c["abstained"], c["failed"], *primaries])
+    unanswered = []
+    if any(t in SPEECH_TASK_TYPES for t in shown_types):
+        unanswered.append("an empty transcript, a wrong label, or every word `unclear`")
+    if "agent_tool_use" in shown_types:
+        unanswered.append("an agent task with every check failed")
     lines += [
         _table(
-            ["Run", "Run ID", "Tasks", "Answered", "Abstained", "Failed", "Transcription WER ↓", "Intent accuracy ↑", "Pronunciation word accuracy ↑"],
+            ["Run", "Run ID", "Tasks", "Answered", "Abstained", "Failed", *[TASK_TYPE_COLUMNS[t][1] for t in shown_types]],
             rows,
         ),
         "",
-        "Unanswered tasks count against the model: an abstained or failed task is scored as an empty "
-        "transcript, a wrong label, or every word `unclear`.",
+        "Unanswered tasks count against the model: an abstained or failed task is scored as "
+        f"{', or '.join(unanswered)}.",
         "",
     ]
     for run in data["runs"]:
@@ -724,6 +796,8 @@ def _render_case(case: dict) -> list[str]:
     score = "n/a" if case["score"] is None else _fmt(case["score"])
     if case["score_name"] == "correct":
         score = "correct" if case["score"] == 1.0 else "wrong"
+    elif case["score_name"] == "task_completed":
+        score = "completed" if case["score"] == 1.0 else "not completed: " + ", ".join(case.get("failures") or ["no failure code"])
     else:
         score = f"{case['score_name']} {score}"
     prediction = case["prediction"] if case["prediction"] is not None else f"({case['status']}: {case['detail']})"

@@ -1,0 +1,27 @@
+{
+  "dataset_name": "ht_agent_synthetic_v0",
+  "model": "agent-baseline",
+  "seed_data": "data/seed/ht_agent_seed_v0.jsonl",
+  "generation": {
+    "count": 60,
+    "seed": 0,
+    "created_at": "2026-11-16",
+    "strategies": null,
+    "task_types": ["agent_tool_use"]
+  },
+  "export": {
+    "exclude_unreviewed": false,
+    "assign_splits": true,
+    "split_salt": "0"
+  },
+  "allow_unreviewed": true,
+  "models": [
+    {"version": "trivial", "config": "configs/agent_trivial.json"},
+    {"version": "rules", "config": "configs/agent_rules.json"}
+  ],
+  "report_notes": [
+    "The tools, the weather, the exchange rate and the account are invented. Nothing here calls a real service.",
+    "The 'rules' agent's keyword rules and reply templates were written by the same author as the seed requests, so they fit this data unusually well.",
+    "The three 'hard' seed requests (a number written in words, a negated request, a two-step request) were written to be beyond a keyword agent. Its failures on them are by design, not a discovery."
+  ]
+}
