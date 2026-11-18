@@ -9,4 +9,5 @@ venv/
 .DS_Store
 runs/
 demo/
+demo-agent/
 reports/
