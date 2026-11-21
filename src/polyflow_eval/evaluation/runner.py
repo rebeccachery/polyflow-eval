@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
+import statistics
+import sys
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -93,6 +97,10 @@ class EvalRun:
     predictions: list[dict]
     per_task: list[dict]
     summary: dict
+    # Wall-clock time per prediction. Only recorded when asked for, and kept
+    # out of ``summary`` and the run ID: timings differ every time a model
+    # runs, while everything else in a run is reproducible.
+    timing: list[dict] = field(default_factory=list)
 
 
 def _round(value):
@@ -291,6 +299,7 @@ def run_evaluation(
     adapter: ModelAdapter,
     config: Optional[EvalConfig] = None,
     dataset_info: Optional[dict] = None,
+    record_timing: bool = False,
 ) -> EvalRun:
     """Run ``adapter`` over ``tasks`` and compute metrics.
 
@@ -311,9 +320,19 @@ def run_evaluation(
             "anyway; the results will be marked as not being benchmark results."
         )
 
-    predictions, per_task = [], []
+    predictions, per_task, timing = [], [], []
     for task in tasks:
+        started = time.perf_counter()
         prediction = predict_one(adapter, task)
+        elapsed = time.perf_counter() - started
+        if record_timing:
+            audio_seconds = getattr(task.input, "duration_seconds", None)
+            timing.append({
+                "task_id": task.task_id,
+                "status": prediction.status,
+                "seconds": round(elapsed, 6),
+                "audio_seconds": audio_seconds,
+            })
         base = {"task_id": task.task_id, "task_type": task.task_type.value, "status": prediction.status}
         predictions.append({**base, "output": prediction.output, "detail": prediction.detail})
         per_task.append(
@@ -357,12 +376,55 @@ def run_evaluation(
         "by_difficulty": _rounded(by_difficulty),
         "caveats": _caveats(tasks, metrics),
     }
-    return EvalRun(predictions=predictions, per_task=per_task, summary=summary)
+    return EvalRun(predictions=predictions, per_task=per_task, summary=summary, timing=timing)
 
 
 PREDICTIONS_FILE = "predictions.jsonl"
 PER_TASK_FILE = "per_task_metrics.jsonl"
 METRICS_FILE = "metrics.json"
+TIMING_FILE = "timing.jsonl"
+TIMING_SUMMARY_FILE = "timing_summary.json"
+
+
+def machine_info() -> dict:
+    """Where a timing was measured. Latency means nothing without this."""
+    return {
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "processor": platform.processor() or None,
+        "python": sys.version.split()[0],
+    }
+
+
+def _percentile(values: list[float], q: float) -> float:
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * q
+    low, high = int(position), min(int(position) + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
+def summarize_timing(rows: list[dict], adapter_config: Optional[dict] = None) -> dict:
+    """Latency statistics over answered predictions (abstentions take no work)."""
+    answered = [r for r in rows if r["status"] == STATUS_OK]
+    seconds = [r["seconds"] for r in answered]
+    audio = [r["audio_seconds"] for r in answered if r.get("audio_seconds")]
+    with_audio = [r for r in answered if r.get("audio_seconds")]
+    summary = {
+        "machine": machine_info(),
+        "model_settings": adapter_config or {},
+        "predictions_timed": len(rows),
+        "answered": len(answered),
+        "total_seconds": round(sum(r["seconds"] for r in rows), 3),
+        "median_seconds": round(statistics.median(seconds), 6) if seconds else None,
+        "p90_seconds": round(_percentile(seconds, 0.9), 6) if seconds else None,
+        "audio_seconds": round(sum(audio), 3) if audio else None,
+        # Real-time factor: processing time / audio length. Below 1 is faster than real time.
+        "real_time_factor": (
+            round(sum(r["seconds"] for r in with_audio) / sum(audio), 6) if audio else None
+        ),
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+    }
+    return summary
 
 
 def write_run(run: EvalRun, output_dir: PathLike) -> Path:
@@ -376,6 +438,14 @@ def write_run(run: EvalRun, output_dir: PathLike) -> Path:
     (out / METRICS_FILE).write_text(
         json.dumps(run.summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+    if run.timing:
+        with (out / TIMING_FILE).open("w", encoding="utf-8") as handle:
+            for row in run.timing:
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        timing_summary = summarize_timing(run.timing, run.summary.get("model", {}).get("config"))
+        (out / TIMING_SUMMARY_FILE).write_text(
+            json.dumps(timing_summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
     return out
 
 
@@ -387,4 +457,5 @@ def load_run(run_dir: PathLike) -> EvalRun:
             return [json.loads(line) for line in handle if line.strip()]
 
     summary = json.loads((run_dir / METRICS_FILE).read_text(encoding="utf-8"))
-    return EvalRun(predictions=rows(PREDICTIONS_FILE), per_task=rows(PER_TASK_FILE), summary=summary)
+    timing = rows(TIMING_FILE) if (run_dir / TIMING_FILE).exists() else []
+    return EvalRun(predictions=rows(PREDICTIONS_FILE), per_task=rows(PER_TASK_FILE), summary=summary, timing=timing)

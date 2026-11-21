@@ -9,6 +9,7 @@
 ``polyflow-eval compare RUN_A RUN_B``      compare two evaluation runs
 ``polyflow-eval report --runs RUN ...``    write a benchmark report
 ``polyflow-eval demo``                     run everything on the bundled data
+``polyflow-eval ingest-asr cmu``          turn a speech corpus into tasks with real audio
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import sys
 from datetime import date
 from typing import Optional, Sequence
 
-from polyflow_eval import cli_eval, cli_qc, cli_report
+from polyflow_eval import cli_asr, cli_eval, cli_qc, cli_report
 from polyflow_eval.dataset import filter_tasks, summarize, validate_dataset
 from polyflow_eval.generation import (
     STRATEGY_NAMES,
@@ -111,6 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     cli_qc.add_parsers(sub)
     cli_eval.add_parsers(sub)
     cli_report.add_parsers(sub)
+    cli_asr.add_parsers(sub)
     return parser
 
 

@@ -48,6 +48,11 @@ def add_parsers(sub) -> None:
     evaluate.add_argument("--output", help="Directory for results. Default: runs/<model>-<run id>")
     evaluate.add_argument("--task-type", action="append", choices=[t.value for t in TaskType], help="Only evaluate this task type. Repeatable.")
     evaluate.add_argument("--allow-unreviewed", action="store_true", help="Evaluate even if tasks have not been reviewed by a person.")
+    evaluate.add_argument(
+        "--timing", action="store_true",
+        help="Also record how long each prediction took (timing.jsonl, timing_summary.json). "
+        "Timings differ between runs, so they are kept out of metrics.json and the run ID.",
+    )
     evaluate.set_defaults(func=_cmd_evaluate)
 
     compare = sub.add_parser(
@@ -99,7 +104,7 @@ def _cmd_evaluate(args) -> int:
 
     info = {"path": str(args.dataset), "sha256": file_sha256(args.dataset)}
     try:
-        run = run_evaluation(tasks, adapter, config, info)
+        run = run_evaluation(tasks, adapter, config, info, record_timing=args.timing)
     except UnreviewedDataError as exc:
         raise CliError(str(exc), code=1)
     except ValueError as exc:

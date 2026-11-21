@@ -22,6 +22,7 @@ It comes out of Polyflow, a speech and language platform for under-resourced lan
 12. [Limitations](#12-limitations)
 13. [Future directions](#13-future-directions)
 14. [Extension: agent evaluation](#14-extension-agent-evaluation)
+15. [Real-audio ASR data (in progress)](#15-real-audio-asr-data-in-progress)
 
 ## 1. Project overview
 
@@ -471,6 +472,76 @@ The `keyword` agent completes every easy and medium task and none of the 7 hard 
 - **Single turn.** No conversation history, no user follow-ups.
 - **The call limit is not sandboxing.** Agents run in-process and are trusted not to reach into the environment.
 
+## 15. Real-audio ASR data (in progress)
+
+This section adds real recordings, as the first step of a Haitian Creole ASR benchmark and a Whisper fine-tune. **No model has been run on real audio yet, and no audio or corpus-derived task file is committed.**
+
+### Scope changes (decided 2026-11-18)
+
+Two of this project's original rules are relaxed for the ASR work only:
+
+- **Training is allowed, narrowly.** "Do not train a new model" no longer applies to one planned job: a LoRA fine-tune of Whisper-small. Training code will live in its own module and optional extra. The benchmark, tests, demos and CI will never need it.
+- **Publishing to Hugging Face is allowed as a separate, deliberate step.** A model card, adapter and demo Space may be pushed with an explicit command. Nothing in the demos, tests or CI uploads anything or needs a login, and a clone still runs offline.
+
+The rest still holds: no paid APIs, no web dashboard, no fabricated results.
+
+### Data plan
+
+| Use | Data | Status |
+|---|---|---|
+| Train and dev | [CMU Haitian Creole speech corpus](https://huggingface.co/datasets/phatjmo/cmu_haitian) (2010, read speech) | Ingest code done; not yet run on the real corpus |
+| Final test | Polyflow's own recordings (private) | Being transcribed; ingest not built yet |
+
+Polyflow recordings will never be committed, published, or used to train the published model. Reports show aggregate numbers only.
+
+### What `ingest-asr` does
+
+`polyflow-eval ingest-asr cmu` turns the corpus into `speech_transcription` tasks with real audio:
+
+1. **Cleans transcripts** (Unicode NFC, single spaces) and drops empty ones.
+2. **Drops exact duplicate audio** (by SHA-256 of the original file).
+3. **Converts audio** to 16 kHz mono 16-bit WAV. Audio that is already in that format is rewritten with the standard library; anything else needs [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`).
+4. **Flags clips** that are under 0.5 s, over 30 s (Whisper's window), nearly silent, or clipped. Flagged clips are kept, so someone can look at them.
+5. **Rebuilds train/dev/test** so no speaker and no sentence appears in two splits (see `asr/splitting.py`):
+   - All of one speaker's utterances go to one split.
+   - A sentence left in several splits is kept only in the most held-out one. Train is trimmed; test never is.
+6. **Writes** `tasks.jsonl`, `tasks.manifest.json` (counts, hashes, settings, ffmpeg version), `dropped.jsonl` (every utterance left out, and why) and `LICENSE-CMU.txt`. Audio goes to `audio/`, which is git-ignored.
+
+Running it twice with the same input and settings gives identical files. `polyflow-eval validate` works on the output. Use `--no-seed-data` for corpus data, since the seed sentences are unrelated to it. Validation confirms the task file still matches its manifest. It fails if a speaker ID is in more than one split, and flags a sentence read in more than one split.
+
+```bash
+pip install -e ".[asr]"   # pyarrow, numpy, huggingface_hub
+hf download phatjmo/cmu_haitian --repo-type dataset \
+    --revision da8aec66f8ecb3dc78944503a1e57b8b4d87e6f5 --local-dir data/cache/cmu_haitian
+
+# 1. Look first: file names, speaker codes, how often sentences repeat. Writes nothing.
+polyflow-eval ingest-asr cmu --inspect
+
+# 2. Ingest (add --limit 50 for a quick trial)
+polyflow-eval ingest-asr cmu --created-at 2026-11-18
+polyflow-eval inspect data/external/cmu_ht_v0/tasks.jsonl
+polyflow-eval validate data/external/cmu_ht_v0/tasks.jsonl --no-seed-data
+```
+
+`evaluate --timing` also records how long each prediction took (`timing.jsonl`, `timing_summary.json`, with the machine it ran on). Timings are kept out of `metrics.json` and the run ID, because they change every run.
+
+### Things to know about the CMU corpus
+
+- **License.** The Hugging Face mirror is tagged MIT, but the data comes with CMU's own license. It allows use and redistribution, but the copyright notice must be kept, changes must be marked, and published work must acknowledge the source. Every task lists the changes made in `provenance.corpus.modifications`, and the license is copied next to the data.
+- **Speakers.** `--inspect` on the real corpus found four file-naming styles: initials + gender/region code (`BEMW`, `bemw`), the same plus a prompt number (`AAFM1165`, `BCMN0000`), code first (`FMAA000101`, the same person as `AAFM...`), and no speaker at all (`new-AA01`, about 260 files).
+  - `--speaker-pattern initials` (recommended) uses the two-letter initials as the speaker ID in every style. `BEMW`, `bemw` and `be` all become `cmu-be`. Two people who share initials get merged. That is the safe direction: it can only limit how the split is drawn, never put one person in two splits.
+  - `prefix` (the whole part before `_`) would split one person into many IDs here, so it is not safe for CMU.
+  - The gender/region code is stored as `speaker.group`, never as a speaker ID.
+  - `--unknown-speakers drop` leaves out utterances with no speaker, so every kept utterance is kept apart by speaker. With the default `keep`, the manifest says speakers are not guaranteed separate.
+- **Non-Haitian speakers.** The corpus also has speakers from Martinique, Guadeloupe, Réunion and France, plus an undocumented region code `X`. `--held-out-speakers haitian` keeps them (and anyone without a Haitian region code) in train only.
+- **Large speakers.** A speaker only goes to dev or test if it fits within 110% of that split's target. One speaker has about 800 recordings and would otherwise fill test alone.
+- `--inspect` takes the same options and shows a `split_preview`: utterances, hours and speakers per split, before any audio is converted.
+- **Shared prompts.** Most sentences are read by 2 to 6 people, so keeping sentences apart removes part of train (about a quarter in the first preview). `--allow-shared-sentences` keeps speakers apart but lets sentences repeat. The manifest records that choice and counts the shared sentences.
+- **References are unreviewed.** They are the corpus's transcripts, not checked against the audio by Polyflow (`review_status: unreviewed`, `authoring: human`).
+- **Digits.** Some transcripts write numbers as digits ("15 sektanm"). `validate` flags them, and the manifest counts them per split. How to score them is a Sprint 7 decision.
+- **Contamination.** Public Haitian Whisper fine-tunes were trained on this corpus, so they may have seen any of it.
+- **Difficulty** for corpus utterances is only their word count (`metadata.difficulty_basis`), not a judgment of how hard they are.
+
 ## Repository layout
 
 ```
@@ -478,6 +549,8 @@ configs/            evaluation and demo configs
 data/seed/          hand-curated seed tasks (speech and language; agent)
 data/synthetic/     generated tasks and their manifest
 data/validation/    saved validation results for the synthetic set
+data/cache/         downloaded corpora (git-ignored)
+data/external/      ingested corpora; audio/ inside is git-ignored
 examples/           the committed demo reports (speech; agent)
 src/polyflow_eval/  the package (see Architecture)
 tests/              unit and end-to-end tests

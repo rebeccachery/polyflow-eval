@@ -163,6 +163,18 @@ def _is_synthetic(task: BaseTask) -> bool:
     return task.provenance.source is DataSource.SYNTHETIC
 
 
+def recording_hash(task: BaseTask) -> Optional[str]:
+    """Hash of a transcription task's real audio, or None (no audio, or another type)."""
+    if isinstance(task, SpeechTranscriptionTask):
+        return task.input.audio_sha256
+    return None
+
+
+def speaker_id(task: BaseTask) -> Optional[str]:
+    speaker = getattr(task.input, "speaker", None) if isinstance(task, SpeechTranscriptionTask) else None
+    return speaker.speaker_id if speaker else None
+
+
 def comparison_text(task: BaseTask) -> str:
     """Normalized text used to compare two tasks of the same type."""
     if isinstance(task, PronunciationEvaluationTask):
@@ -212,6 +224,10 @@ def check_near_duplicate(ctx: Context) -> list[ValidationResult]:
 
     Variants of the same seed are near-copies by design, so they are counted
     (``ctx.notes``) but not flagged; ``split_leakage`` keeps them together.
+
+    Two different recordings of the same sentence (transcription tasks with
+    different ``audio_sha256``) are not duplicates: they are only flagged when
+    they are in different splits, where a model could learn the sentence.
     """
     name = "near_duplicate"
     threshold = ctx.config.near_duplicate_threshold
@@ -219,12 +235,20 @@ def check_near_duplicate(ctx: Context) -> list[ValidationResult]:
         (s, family_id(s, ctx.known), comparison_text(s)) for s in ctx.other_seeds
     ]
     within_family_pairs = 0
+    other_recording_pairs = 0
     results = []
     for task in ctx.tasks:
         family, text = family_id(task, ctx.known), comparison_text(task)
+        recording = recording_hash(task)
         best: Optional[tuple[float, BaseTask]] = None
         for other, other_family, other_text in earlier:
             if other.task_type is not task.task_type or other.task_id == task.task_id:
+                continue
+            other_recording = recording_hash(other)
+            separate_recordings = recording is not None and other_recording is not None and recording != other_recording
+            if separate_recordings and (task.split is None or other.split is None or task.split is other.split):
+                if text == other_text:
+                    other_recording_pairs += 1
                 continue
             matcher = SequenceMatcher(None, text, other_text, autojunk=False)
             if matcher.real_quick_ratio() < threshold or matcher.quick_ratio() < threshold:
@@ -244,11 +268,17 @@ def check_near_duplicate(ctx: Context) -> list[ValidationResult]:
             )
             continue
         ratio, other = best
-        reason = (
-            f"text is {ratio:.2f} similar to {other.task_id}, which comes from a "
-            "different seed; decide whether both should be kept"
-        )
-        if task.split and other.split and task.split is not other.split:
+        if recording_hash(task) is not None and recording_hash(other) is not None:
+            reason = (
+                f"transcript is {ratio:.2f} similar to {other.task_id}, a different recording in "
+                f"another split ({task.split.value} vs {other.split.value}); a model can learn the sentence text"
+            )
+        else:
+            reason = (
+                f"text is {ratio:.2f} similar to {other.task_id}, which comes from a "
+                "different seed; decide whether both should be kept"
+            )
+        if recording_hash(task) is None and task.split and other.split and task.split is not other.split:
             reason += f" (they are in different splits: {task.split.value} vs {other.split.value})"
         results.append(
             ctx.problem(
@@ -262,6 +292,8 @@ def check_near_duplicate(ctx: Context) -> list[ValidationResult]:
             )
         )
     ctx.notes["near_duplicate_pairs_within_family"] = within_family_pairs
+    if other_recording_pairs:
+        ctx.notes["same_sentence_other_recording_same_split_pairs"] = other_recording_pairs
     return results
 
 
@@ -380,9 +412,12 @@ def check_split_leakage(ctx: Context) -> list[ValidationResult]:
             )
         ]
     family_splits: dict[str, set] = {}
+    speaker_splits: dict[str, set] = {}
     for t in everything:
         if t.split:
             family_splits.setdefault(family_id(t, ctx.known), set()).add(t.split.value)
+            if speaker_id(t):
+                speaker_splits.setdefault(speaker_id(t), set()).add(t.split.value)
 
     results = []
     for task in ctx.tasks:
@@ -392,6 +427,12 @@ def check_split_leakage(ctx: Context) -> list[ValidationResult]:
             reason = "no split assigned, but other tasks have one"
             results.append(
                 ctx.problem(task.task_id, name, Status.NEEDS_REVIEW, reason, Severity.WARNING)
+            )
+        elif speaker_id(task) and len(speaker_splits[speaker_id(task)]) > 1:
+            shared = sorted(speaker_splits[speaker_id(task)])
+            reason = f"speaker {speaker_id(task)} appears in more than one split ({', '.join(shared)})"
+            results.append(
+                ctx.problem(task.task_id, name, Status.FAILED, reason, speaker=speaker_id(task), splits=shared)
             )
         elif len(splits) > 1:
             reason = (
@@ -769,7 +810,8 @@ def check_dataset_manifest(ctx: Context) -> list[ValidationResult]:
     if manifest.get("output_sha256") != file_sha256(ctx.dataset_path):
         problems.append("the dataset file has changed since its manifest was written")
     recorded = manifest.get("config", {}).get("seed_data_sha256")
-    if ctx.seed_path is not None and recorded != file_sha256(ctx.seed_path):
+    # Only generated datasets record seed data; an ingested corpus has none.
+    if ctx.seed_path is not None and recorded is not None and recorded != file_sha256(ctx.seed_path):
         problems.append("the seed data has changed since this dataset was generated; regenerate it")
     if problems:
         return [

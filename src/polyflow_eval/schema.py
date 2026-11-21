@@ -21,7 +21,7 @@ from __future__ import annotations
 import unicodedata
 from datetime import date
 from enum import Enum
-from typing import Annotated, Literal, Optional, Union
+from typing import Annotated, ClassVar, Literal, Optional, Union
 
 from pydantic import (
     AfterValidator,
@@ -29,6 +29,7 @@ from pydantic import (
     ConfigDict,
     Field,
     TypeAdapter,
+    model_serializer,
     model_validator,
 )
 
@@ -61,10 +62,13 @@ class DataSource(str, Enum):
 
     ``seed``: a small fixed set curated by hand and checked into the repo.
     ``synthetic``: produced by a generator in this pipeline (usually from seeds).
+    ``external``: taken from a corpus made outside this project (for example a
+    public speech corpus), with its name and license in ``provenance.corpus``.
     """
 
     SEED = "seed"
     SYNTHETIC = "synthetic"
+    EXTERNAL = "external"
 
 
 class AuthoringMethod(str, Enum):
@@ -94,6 +98,7 @@ class ReviewStatus(str, Enum):
 ID_PREFIX_BY_SOURCE = {
     DataSource.SEED: "seed-",
     DataSource.SYNTHETIC: "syn-",
+    DataSource.EXTERNAL: "ext-",
 }
 
 # --------------------------------------------------------------------------
@@ -122,9 +127,25 @@ MetadataValue = Union[str, int, float, bool, None, list[str]]
 
 
 class StrictModel(BaseModel):
-    """Base for all schema models: unknown fields are errors."""
+    """Base for all schema models: unknown fields are errors.
+
+    Fields listed in ``_omit_if_none`` are left out of serialized output when
+    they are None. Fields added after data was first committed use this, so
+    that adding them does not change existing records (and the task IDs and
+    hashes computed from them).
+    """
 
     model_config = ConfigDict(extra="forbid")
+    _omit_if_none: ClassVar[frozenset[str]] = frozenset()
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        data = handler(self)
+        if self._omit_if_none and isinstance(data, dict):
+            for key in self._omit_if_none:
+                if key in data and data[key] is None:
+                    del data[key]
+        return data
 
 
 # --------------------------------------------------------------------------
@@ -144,7 +165,25 @@ class GeneratorInfo(StrictModel):
     params: dict[str, MetadataValue] = Field(default_factory=dict)
 
 
+class CorpusInfo(StrictModel):
+    """Where an external task came from, and under what terms."""
+
+    name: Text
+    # Exact version of the corpus, e.g. a Hugging Face dataset commit.
+    revision: Optional[Text] = None
+    url: Optional[Text] = None
+    license: Text
+    # The item's identifier in the corpus (file name, row number, ...).
+    item_id: Text
+    # The split the corpus itself assigned, if any. Ours may differ.
+    corpus_split: Optional[Text] = None
+    # What this pipeline changed (some licenses require changes to be marked).
+    modifications: list[Text] = Field(default_factory=list)
+
+
 class Provenance(StrictModel):
+    _omit_if_none: ClassVar[frozenset[str]] = frozenset({"corpus"})
+
     source: DataSource
     authoring: AuthoringMethod
     created_by: Text
@@ -153,6 +192,7 @@ class Provenance(StrictModel):
     reviewed_by: Optional[Text] = None
     reviewed_at: Optional[date] = None
     generator: Optional[GeneratorInfo] = None
+    corpus: Optional[CorpusInfo] = None
     notes: Optional[Text] = None
 
     @model_validator(mode="after")
@@ -161,6 +201,13 @@ class Provenance(StrictModel):
             raise ValueError("synthetic tasks must record a 'generator'")
         if self.source is DataSource.SEED and self.generator is not None:
             raise ValueError("seed tasks must not have a 'generator'")
+        if self.source is DataSource.EXTERNAL:
+            if self.corpus is None:
+                raise ValueError("external tasks must record a 'corpus'")
+            if self.generator is not None:
+                raise ValueError("external tasks must not have a 'generator'")
+        elif self.corpus is not None:
+            raise ValueError(f"'corpus' is only for external tasks, not '{self.source.value}'")
 
         reviewed = self.review_status is not ReviewStatus.UNREVIEWED
         if reviewed and (self.reviewed_by is None or self.reviewed_at is None):
@@ -216,16 +263,41 @@ class BaseTask(StrictModel):
 # --------------------------------------------------------------------------
 
 
+class Speaker(StrictModel):
+    """Who is speaking. ``speaker_id`` is a pseudonym, never a name."""
+
+    _omit_if_none: ClassVar[frozenset[str]] = frozenset({"speaker_id", "group", "region", "gender"})
+
+    # Unique per person within a corpus. None when the corpus does not say.
+    speaker_id: Optional[Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=64)]] = None
+    # A coarse label several speakers share (e.g. CMU's "MW" = male, West).
+    group: Optional[Text] = None
+    region: Optional[Text] = None
+    gender: Optional[Literal["female", "male"]] = None
+
+
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
 class SpeechTranscriptionInput(StrictModel):
+    _omit_if_none: ClassVar[frozenset[str]] = frozenset({"audio_sha256", "speaker"})
+
     # None means the utterance has not been recorded or synthesized yet. Such
     # a task defines a reference but cannot be run against a speech model.
+    # A relative path is relative to the directory of the dataset file.
     audio_uri: Optional[Text] = None
     duration_seconds: Optional[float] = Field(default=None, gt=0)
+    # Hash of the audio file the reference belongs to, to detect swapped or
+    # re-encoded audio.
+    audio_sha256: Optional[Sha256] = None
+    speaker: Optional[Speaker] = None
 
     @model_validator(mode="after")
     def _check_duration(self) -> "SpeechTranscriptionInput":
         if self.duration_seconds is not None and self.audio_uri is None:
             raise ValueError("'duration_seconds' is set but 'audio_uri' is null")
+        if self.audio_sha256 is not None and self.audio_uri is None:
+            raise ValueError("'audio_sha256' is set but 'audio_uri' is null")
         return self
 
 

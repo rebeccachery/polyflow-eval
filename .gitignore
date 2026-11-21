@@ -11,3 +11,6 @@ runs/
 demo/
 demo-agent/
 reports/
+# Downloaded corpora and converted audio (large; see README section 15)
+data/cache/
+data/external/*/audio/

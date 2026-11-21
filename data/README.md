@@ -7,8 +7,10 @@
 | `validation/` | Saved results of `polyflow-eval validate`. | | |
 | `review/` | Human review decisions. Does not exist until someone records one. | | |
 | `exports/` | Filtered datasets from `polyflow-eval export`. | | |
+| `external/` | Corpora ingested with `polyflow-eval ingest-asr`, one folder each. | `external` | `ext-` |
+| `cache/` | Downloaded corpora, before ingest. Git-ignored. | | |
 
-Seed and synthetic tasks are never stored in the same file. The schema ties the
+Seed, synthetic and external tasks are never stored in the same file. The schema ties the
 ID prefix to the source, and `load_dataset(path, expected_source=...)` fails if
 a file contains tasks from the wrong source.
 
@@ -95,3 +97,28 @@ Results of `polyflow-eval validate` on the synthetic set: 100 tasks, 0 failed,
 errors), 64 with no automatic objection. Those 64 are still unreviewed.
 
 No review decisions are checked in, because no human review has happened yet.
+
+## `external/` (no corpus committed yet)
+
+Each ingested corpus gets its own folder (default `external/cmu_ht_v0/`):
+
+- `tasks.jsonl`: one `speech_transcription` task per kept utterance, with
+  `audio_sha256`, `duration_seconds`, `speaker` (when known), and
+  `provenance.corpus` (name, revision, license, item ID, the corpus's own split,
+  changes made).
+- `tasks.manifest.json`: counts per split (utterances, hours, speakers, quality
+  flags, transcripts with digits), why utterances were dropped, the split
+  method and its leakage checks, hashes of the source files and the task file,
+  and the ffmpeg version.
+- `dropped.jsonl`: every utterance that was left out, and why.
+- `LICENSE-CMU.txt`: the corpus license, which must travel with the data.
+- `audio/`: converted 16 kHz mono WAV files. **Git-ignored**: large, and
+  recreated by running the same ingest command (recorded in the manifest).
+
+**Status: not reviewed by Polyflow.** References are the corpus's own
+transcripts (`authoring: human`, `review_status: unreviewed`). Once the CMU
+ingest has been run, the plan is to commit `tasks.jsonl`, the manifest,
+`dropped.jsonl` and the license, but not the audio, so anyone who re-runs the
+ingest can check they got the same tasks.
+
+Polyflow's own recordings will **never** be committed here.
