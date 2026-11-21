@@ -1,0 +1,83 @@
+{
+  "polyflow_eval_version": "0.5.0",
+  "dataset": "data/external/cmu_ht_v0/tasks.jsonl",
+  "dataset_sha256": "562633395b735bbec0fe9c105325e10f722b5c2c14b59dd17c1adfbce594fb04",
+  "seed_data": null,
+  "decisions": "data/review/decisions.jsonl",
+  "config": {
+    "disabled_checks": [],
+    "near_duplicate_threshold": 0.9,
+    "severity_overrides": {}
+  },
+  "notes": {
+    "near_duplicate_pairs_within_family": 0,
+    "same_sentence_other_recording_same_split_pairs": 2237
+  },
+  "tasks": 4485,
+  "task_verdicts": {
+    "passed": 3915,
+    "needs_review": 570
+  },
+  "results": 44853,
+  "by_check": {
+    "schema": {
+      "passed": 4485
+    },
+    "unique_task_id": {
+      "passed": 4485
+    },
+    "exact_duplicate": {
+      "passed": 4485
+    },
+    "near_duplicate": {
+      "passed": 4304,
+      "needs_review": 181
+    },
+    "provenance": {
+      "passed": 4485
+    },
+    "review_claim": {
+      "passed": 4485
+    },
+    "parent_exists": {
+      "skipped": 1
+    },
+    "split_leakage": {
+      "passed": 4485
+    },
+    "task_specific": {
+      "passed": 4082,
+      "needs_review": 404
+    },
+    "reference_consistency": {
+      "passed": 4485
+    },
+    "semantic_review": {
+      "passed": 4485
+    },
+    "dataset_manifest": {
+      "passed": 1
+    }
+  },
+  "dataset_level": [
+    {
+      "task_id": "(dataset)",
+      "check_name": "parent_exists",
+      "status": "skipped",
+      "severity": "info",
+      "reason": "no seed data supplied",
+      "metadata": {}
+    },
+    {
+      "task_id": "(dataset)",
+      "check_name": "dataset_manifest",
+      "status": "passed",
+      "severity": "info",
+      "reason": "dataset and seed data match the hashes in the manifest",
+      "metadata": {
+        "manifest": "data/external/cmu_ht_v0/tasks.manifest.json"
+      }
+    }
+  ],
+  "note": "'passed' means no automatic check objected. It does not mean the task is correct, natural, or reviewed by a human."
+}

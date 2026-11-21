@@ -1,0 +1,191 @@
+{
+  "kind": "polyflow-eval asr ingest",
+  "polyflow_eval_version": "0.5.0",
+  "created_at": "2026-11-21",
+  "language": "ht",
+  "corpus": {
+    "name": "CMU Haitian Creole Speech Recognition and Synthesis Databases V0.1",
+    "revision": "phatjmo/cmu_haitian@da8aec66f8ecb3dc78944503a1e57b8b4d87e6f5",
+    "url": "https://huggingface.co/datasets/phatjmo/cmu_haitian",
+    "license": "CMU LTI 2010 data license (permissive; keep notice, mark changes, acknowledge source)",
+    "license_file": "LICENSE-CMU.txt",
+    "modifications": [
+      "audio converted to 16 kHz mono 16-bit PCM WAV",
+      "transcript Unicode-NFC-normalized, whitespace collapsed",
+      "split reassigned by polyflow-eval (speaker- and sentence-disjoint)"
+    ]
+  },
+  "source_files": [
+    {
+      "name": "train-00000-of-00003.parquet",
+      "bytes": 472566926,
+      "sha256": "2569d9662a4fbbc169ba86d97e65146bb2b8ed09f8e05493faafaba39a2bb4d0"
+    },
+    {
+      "name": "train-00001-of-00003.parquet",
+      "bytes": 485222354,
+      "sha256": "1310454615d71b00bd625e6a4cc89c2971000b7bf9a4df289b0f632cbb26a2a4"
+    },
+    {
+      "name": "train-00002-of-00003.parquet",
+      "bytes": 459648655,
+      "sha256": "69efc2685a9506c1271fde963de1beb4d68955e1c8c8f4283d879409d93da029"
+    },
+    {
+      "name": "test-00000-of-00002.parquet",
+      "bytes": 326239127,
+      "sha256": "dbea08cd811c1b9673db9d1a250917d7be8d8e1d2fa28627754143152ea36095"
+    },
+    {
+      "name": "test-00001-of-00002.parquet",
+      "bytes": 321205350,
+      "sha256": "3215f5d858648afd6e8127d2aa493025019c6c50fae9bfdd2e9ee171eb210ab9"
+    }
+  ],
+  "settings": {
+    "limit_per_corpus_split": null,
+    "speaker_pattern": "initials",
+    "unknown_speakers": "drop",
+    "held_out_speakers": "haitian",
+    "command": "polyflow-eval ingest-asr cmu --source data/cache/cmu_haitian --output data/external/cmu_ht_v0 --created-at 2026-11-21 --ratios 0.8,0.1,0.1 --salt 0 --speaker-pattern initials --unknown-speakers drop --held-out-speakers haitian"
+  },
+  "audio": {
+    "format": {
+      "container": "wav",
+      "codec": "pcm_s16le",
+      "sample_rate": 16000,
+      "channels": 1
+    },
+    "ffmpeg": null,
+    "converted_with": {
+      "python-wave": 6211
+    },
+    "quality_thresholds": {
+      "min_seconds": 0.5,
+      "max_seconds": 30.0,
+      "silent_below_dbfs": -50.0,
+      "clipped_fraction_above": 0.001
+    }
+  },
+  "counts": {
+    "utterances_read": 6690,
+    "kept": 4485,
+    "dropped": 2205,
+    "dropped_by_reason": {
+      "duplicate audio": 218,
+      "no speaker ID": 261,
+      "sentence overlap with a more held-out split": 1726
+    },
+    "transcripts_whitespace_or_unicode_normalized": 37
+  },
+  "splits": {
+    "train": {
+      "utterances": 3298,
+      "hours": 8.948,
+      "speakers_with_id": 82,
+      "by_speaker_group": {
+        "FF": 15,
+        "FG": 19,
+        "FM": 93,
+        "FN": 150,
+        "FS": 45,
+        "FW": 765,
+        "ME": 25,
+        "MG": 18,
+        "MM": 53,
+        "MN": 1198,
+        "MR": 25,
+        "MS": 24,
+        "MW": 745,
+        "MX": 25,
+        "unknown": 98
+      },
+      "quality_flags": {
+        "too_short": 0,
+        "too_long": 1,
+        "silent": 6,
+        "clipped": 0
+      },
+      "transcripts_with_digits": 280
+    },
+    "dev": {
+      "utterances": 505,
+      "hours": 1.392,
+      "speakers_with_id": 10,
+      "by_speaker_group": {
+        "FS": 25,
+        "FW": 70,
+        "MN": 25,
+        "MS": 64,
+        "MW": 321
+      },
+      "quality_flags": {
+        "too_short": 0,
+        "too_long": 0,
+        "silent": 4,
+        "clipped": 0
+      },
+      "transcripts_with_digits": 43
+    },
+    "test": {
+      "utterances": 682,
+      "hours": 1.798,
+      "speakers_with_id": 15,
+      "by_speaker_group": {
+        "FE": 20,
+        "FN": 50,
+        "FS": 15,
+        "FW": 315,
+        "ME": 43,
+        "MN": 144,
+        "MW": 95
+      },
+      "quality_flags": {
+        "too_short": 0,
+        "too_long": 0,
+        "silent": 2,
+        "clipped": 0
+      },
+      "transcripts_with_digits": 73
+    }
+  },
+  "split_method": {
+    "method": "speaker groups in hashed order, then sentence-overlap removal (test > dev > train)",
+    "ratios": {
+      "train": 0.8,
+      "dev": 0.1,
+      "test": 0.1
+    },
+    "salt": "0",
+    "items": 6211,
+    "kept": 4485,
+    "before_overlap_removal": {
+      "train": 4904,
+      "dev": 625,
+      "test": 682
+    },
+    "by_split": {
+      "train": 3298,
+      "dev": 505,
+      "test": 682
+    },
+    "dropped_for_sentence_overlap": {
+      "train": 1606,
+      "dev": 120
+    },
+    "speakers": {
+      "train": 82,
+      "dev": 10,
+      "test": 15
+    },
+    "items_without_speaker_id": 0,
+    "train_only_items": 529,
+    "held_out_rule": "a speaker goes to test/dev only if it fits within 110% of the target",
+    "speaker_disjoint": "guaranteed: every utterance has a speaker ID",
+    "speakers_in_several_splits": 0,
+    "sentences_in_several_splits": 0,
+    "shared_sentences": "removed"
+  },
+  "output": "tasks.jsonl",
+  "output_sha256": "562633395b735bbec0fe9c105325e10f722b5c2c14b59dd17c1adfbce594fb04"
+}
