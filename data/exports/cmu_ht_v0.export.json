@@ -1,0 +1,39 @@
+{
+  "dataset": "data/external/cmu_ht_v0/tasks.jsonl",
+  "dataset_sha256": "562633395b735bbec0fe9c105325e10f722b5c2c14b59dd17c1adfbce594fb04",
+  "decisions": "data/review/cmu_ht_v0.decisions.jsonl",
+  "include_rejected": false,
+  "exclude_unreviewed": false,
+  "assign_splits": false,
+  "split_salt": null,
+  "post_export_failures": 0,
+  "counts": {
+    "input": 4485,
+    "exported": 4473,
+    "excluded": {
+      "rejected": 12
+    },
+    "exported_by_review_status": {
+      "unreviewed": 4473
+    },
+    "exported_by_split": {
+      "train": 3292,
+      "test": 680,
+      "dev": 501
+    }
+  },
+  "excluded": {
+    "ext-cmuht-16ff705f51af9a0f": "rejected",
+    "ext-cmuht-1b3b346106afe0ad": "rejected",
+    "ext-cmuht-1da1462427058d3c": "rejected",
+    "ext-cmuht-32ac29aa62be3134": "rejected",
+    "ext-cmuht-57814a444dc8622e": "rejected",
+    "ext-cmuht-5bbd793d609e8fad": "rejected",
+    "ext-cmuht-81c77092e455ac3d": "rejected",
+    "ext-cmuht-a3562f34c561d08b": "rejected",
+    "ext-cmuht-b42fe615d8f9a8a1": "rejected",
+    "ext-cmuht-d253c4312a354460": "rejected",
+    "ext-cmuht-d62cf5086462ffcb": "rejected",
+    "ext-cmuht-e6885b6642c07a31": "rejected"
+  }
+}
