@@ -144,6 +144,30 @@ def add_parsers(sub) -> None:
     run.add_argument("--status", choices=status_choices, default="needs_review")
     run.set_defaults(func=_cmd_review_run)
 
+    listen = review_sub.add_parser(
+        "listen",
+        help="Listen to a random sample of clips and record whether each transcript is right.",
+        description=(
+            "Draw a seeded random sample of speech clips from one split (saved to --sample, so the same "
+            "clips come back next time), play each one, show its reference transcript, and record your "
+            "answer as a review decision. 'polyflow-eval asr-report --spot-check' turns the answers into a "
+            "measured reference error rate."
+        ),
+    )
+    listen.add_argument("--dataset", required=True, help="Dataset JSONL with audio.")
+    listen.add_argument("--decisions", required=True, help="Review decisions file to append to.")
+    listen.add_argument("--sample", help="Sample file (default: data/review/<dataset folder>.spot_check.json).")
+    listen.add_argument("--split", default="test", choices=["train", "dev", "test"])
+    listen.add_argument("--size", type=int, default=50)
+    listen.add_argument("--seed", type=int, default=0)
+    listen.add_argument("--reviewer", required=True, help="Your name or reviewer ID.")
+    listen.add_argument(
+        "--verified", action="store_true",
+        help="Record approvals as 'human_verified': you are qualified (e.g. a fluent speaker) and confirm the transcript.",
+    )
+    listen.add_argument("--player", help="Audio player command (default: afplay, ffplay or aplay, whichever exists).")
+    listen.set_defaults(func=_cmd_review_listen)
+
     summary = review_parser("status", "Show how many tasks are approved, rejected or undecided.")
     summary.set_defaults(func=_cmd_review_status)
 
@@ -422,6 +446,26 @@ def _cmd_review_decide(args) -> int:
     return 0
 
 
+def _cmd_review_listen(args) -> int:
+    from polyflow_eval.asr.spotcheck import default_player, listen, load_or_create_sample
+
+    try:
+        tasks = load_dataset(args.dataset)
+    except (OSError, DatasetValidationError) as exc:
+        raise CliError(f"cannot read the dataset: {exc}", code=1)
+    sample_path = args.sample or f"data/review/{Path(args.dataset).resolve().parent.name}.spot_check.json"
+    try:
+        sample = load_or_create_sample(sample_path, tasks, args.split, args.size, args.seed)
+    except ValueError as exc:
+        raise CliError(str(exc))
+    player = args.player.split() if args.player else default_player()
+    print(f"Sample: {sample_path} ({sample['size']} of {sample['pool']} {sample['split']} clips, seed {sample['seed']})")
+    counts = listen(tasks, args.dataset, sample, args.decisions, args.reviewer, verified=args.verified, player=player)
+    print(f"\nThis session: {counts['approved']} right, {counts['rejected']} wrong, {counts['skipped']} skipped. "
+          f"Saved to {args.decisions}.")
+    return 0
+
+
 def _cmd_review_run(args) -> int:
     state = _ReviewState(args)
     queue = state.queue(args.status)
@@ -518,7 +562,9 @@ def _cmd_export(args) -> int:
         "split_salt": args.split_salt if args.assign_splits else None,
         "post_export_failures": len(problems),
     }
-    output_path, manifest_path = write_export(result, args.output or _default_export_path(args.dataset), info)
+    output_path, manifest_path = write_export(
+        result, args.output or _default_export_path(args.dataset), info, source_path=args.dataset
+    )
 
     counts = result.counts
     print(f"Exported {counts['exported']} of {counts['input']} valid tasks")

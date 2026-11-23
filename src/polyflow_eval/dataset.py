@@ -6,6 +6,7 @@ A dataset is a JSONL file: one task per line, blank lines ignored.
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
@@ -141,6 +142,35 @@ def load_dataset(
                 f"{len(wrong)} from another source: {ids}{more}"
             )
     return tasks
+
+
+def _is_relative_path(uri: str) -> bool:
+    return "://" not in uri and not Path(uri).is_absolute()
+
+
+def resolve_audio_path(task: BaseTask, dataset_path: PathLike) -> Optional[Path]:
+    """Where a task's audio file is. A relative ``audio_uri`` is relative to
+    the dataset file's folder. None if the task has no audio; a URI with a
+    scheme (``https://...``) is returned unchanged as a Path."""
+    uri = getattr(task.input, "audio_uri", None)
+    if uri is None:
+        return None
+    if not _is_relative_path(uri):
+        return Path(uri)
+    return Path(dataset_path).parent / uri
+
+
+def rebase_audio_uri(task: BaseTask, from_dataset: PathLike, to_dataset: PathLike) -> BaseTask:
+    """Copy of ``task`` whose relative ``audio_uri`` still points at the same
+    file when the task is written to ``to_dataset`` instead of ``from_dataset``."""
+    uri = getattr(task.input, "audio_uri", None)
+    if uri is None or not _is_relative_path(uri):
+        return task
+    target = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(from_dataset)), uri))
+    new_uri = Path(os.path.relpath(target, os.path.dirname(os.path.abspath(to_dataset)))).as_posix()
+    if new_uri == uri:
+        return task
+    return task.model_copy(update={"input": task.input.model_copy(update={"audio_uri": new_uri})})
 
 
 def _as_set(value, enum_cls: Optional[type[Enum]] = None) -> Optional[set]:

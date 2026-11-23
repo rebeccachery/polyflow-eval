@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -46,6 +47,7 @@ def add_parsers(sub) -> None:
     evaluate.add_argument("--model-name", help="Model name stored with the results (precomputed models).")
     evaluate.add_argument("--predictions", help="JSONL file of predictions, for --model precomputed.")
     evaluate.add_argument("--output", help="Directory for results. Default: runs/<model>-<run id>")
+    evaluate.add_argument("--split", choices=["train", "dev", "test"], help="Only evaluate tasks in this split.")
     evaluate.add_argument("--task-type", action="append", choices=[t.value for t in TaskType], help="Only evaluate this task type. Repeatable.")
     evaluate.add_argument("--allow-unreviewed", action="store_true", help="Evaluate even if tasks have not been reviewed by a person.")
     evaluate.add_argument(
@@ -64,6 +66,32 @@ def add_parsers(sub) -> None:
     compare.add_argument("run_b", help="Directory of the second run (B).")
     compare.add_argument("--output", help="Also save the comparison as JSON to this path.")
     compare.set_defaults(func=_cmd_compare)
+
+
+TRANSCRIBE_FILES = ("transcribe.json", "timing.jsonl", "timing_summary.json")
+
+
+def _transcribe_sidecar(predictions: str):
+    """Model identity from transcribe.json next to a predictions file, if any."""
+    path = Path(predictions).parent / "transcribe.json"
+    if not path.exists():
+        return None
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    settings = dict(meta["identity"]["settings"])
+    resolved = {s.get("resolved_revision") for s in meta.get("sessions", [])} - {None}
+    if len(resolved) == 1:
+        settings["resolved_revision"] = resolved.pop()
+    version = (settings.get("resolved_revision") or settings.get("revision") or "unpinned")[:12]
+    return {"model_id": settings["model_id"], "version": version, "settings": settings,
+            "dataset_sha256": meta["identity"].get("dataset_sha256")}
+
+
+def _copy_transcribe_files(predictions: str, run_dir: Path) -> None:
+    """Keep the model's provenance and timing with the scored run."""
+    source = Path(predictions).parent
+    for name in TRANSCRIBE_FILES:
+        if (source / name).exists() and source.resolve() != Path(run_dir).resolve():
+            shutil.copy2(source / name, Path(run_dir) / name)
 
 
 def _fmt(value) -> str:
@@ -91,9 +119,15 @@ def _cmd_evaluate(args) -> int:
         elif args.model == "agent-baseline":
             adapter = BaselineAgent(config.model, version=args.model_version)
         else:
-            if not args.predictions or not args.model_version:
-                raise CliError("--model precomputed needs --predictions FILE and --model-version")
-            adapter = PrecomputedAdapter(args.predictions, args.model_name or "precomputed", args.model_version)
+            if not args.predictions:
+                raise CliError("--model precomputed needs --predictions FILE and --model-version (the version is read from transcribe.json when present)")
+            sidecar = _transcribe_sidecar(args.predictions)
+            name = args.model_name or (sidecar or {}).get("model_id") or "precomputed"
+            version = args.model_version or (sidecar or {}).get("version")
+            if not version:
+                raise CliError("--model precomputed needs --model-version (or predictions made by 'polyflow-eval transcribe')")
+            extra = {"transcribe": sidecar["settings"]} if sidecar else None
+            adapter = PrecomputedAdapter(args.predictions, name, version, extra_config=extra)
     except (OSError, ValueError) as exc:
         raise CliError(f"invalid evaluation setup: {exc}")
 
@@ -103,6 +137,17 @@ def _cmd_evaluate(args) -> int:
         raise CliError(f"the dataset is invalid; run 'polyflow-eval validate' on it:\n{exc}", code=1)
 
     info = {"path": str(args.dataset), "sha256": file_sha256(args.dataset)}
+    if args.model == "precomputed":
+        made_on = (_transcribe_sidecar(args.predictions) or {}).get("dataset_sha256")
+        if made_on and made_on != info["sha256"]:
+            raise CliError(
+                "these predictions were made on a different dataset file (its hash differs from "
+                f"{args.dataset}); recreate the dataset with the same commands, or transcribe again",
+                code=1,
+            )
+    if args.split:
+        tasks = [t for t in tasks if t.split is not None and t.split.value == args.split]
+        info["split"] = args.split
     try:
         run = run_evaluation(tasks, adapter, config, info, record_timing=args.timing)
     except UnreviewedDataError as exc:
@@ -111,7 +156,9 @@ def _cmd_evaluate(args) -> int:
         raise CliError(str(exc), code=1)
 
     summary = run.summary
-    out = write_run(run, args.output or Path("runs") / f"{adapter.name}-{summary['run_id']}")
+    out = write_run(run, args.output or Path("runs") / f"{adapter.name.replace('/', '--')}-{summary['run_id']}")
+    if args.model == "precomputed":
+        _copy_transcribe_files(args.predictions, out)
 
     counts = summary["counts"]
     print(f"Run {summary['run_id']}: model {adapter.name} (version {adapter.version})")

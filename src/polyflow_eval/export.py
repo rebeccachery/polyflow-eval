@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional, Sequence, Union
 
+from polyflow_eval.dataset import rebase_audio_uri
 from polyflow_eval.review import APPROVE, REJECT, Decision, apply_approval, current_decision
 from polyflow_eval.schema import BaseTask
 from polyflow_eval.splits import assign_splits
@@ -75,12 +76,20 @@ def export_tasks(
     return ExportResult(tasks=kept, counts=counts, excluded=excluded)
 
 
-def write_export(result: ExportResult, output_path: PathLike, info: dict) -> tuple[Path, Path]:
-    """Write exported tasks as JSONL plus a small manifest of what was dropped."""
+def write_export(
+    result: ExportResult, output_path: PathLike, info: dict, source_path: Optional[PathLike] = None
+) -> tuple[Path, Path]:
+    """Write exported tasks as JSONL plus a small manifest of what was dropped.
+
+    With ``source_path`` (the dataset the tasks were read from), relative
+    audio paths are rewritten so they still find the audio from the new file.
+    """
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as handle:
         for task in result.tasks:
+            if source_path is not None:
+                task = rebase_audio_uri(task, source_path, output_path)
             handle.write(json.dumps(task.model_dump(mode="json"), ensure_ascii=False) + "\n")
     manifest_path = output_path.with_suffix(".export.json")
     manifest = {**info, "counts": result.counts, "excluded": result.excluded}

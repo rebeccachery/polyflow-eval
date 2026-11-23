@@ -14,6 +14,7 @@ Conventions used throughout:
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
@@ -38,6 +39,8 @@ class Normalization:
     strip_diacritics: bool = False
 
     def apply(self, text: str) -> str:
+        # Models may write "è" as "e" + a combining accent; compare one form.
+        text = unicodedata.normalize("NFC", text)
         if self.lowercase:
             text = text.lower()
         if self.strip_punctuation:

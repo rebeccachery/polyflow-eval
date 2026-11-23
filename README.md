@@ -542,6 +542,45 @@ polyflow-eval validate data/external/cmu_ht_v0/tasks.jsonl --no-seed-data
 - **Contamination.** Public Haitian Whisper fine-tunes were trained on this corpus, so they may have seen any of it.
 - **Difficulty** for corpus utterances is only their word count (`metadata.difficulty_basis`), not a judgment of how hard they are.
 
+### Benchmark workflow (Sprint 7)
+
+Running a model and scoring it are separate steps. Models can run on a GPU elsewhere (Colab), while every number is computed on your own machine from saved files.
+
+```bash
+# 1. Once, on your machine: remove rejected clips and commit the result (Colab uses this exact file).
+polyflow-eval export data/external/cmu_ht_v0/tasks.jsonl --no-seed-data \
+    --decisions data/review/cmu_ht_v0.decisions.jsonl --output data/exports/cmu_ht_v0.jsonl
+
+# 2. Run models: notebooks/asr_benchmark_colab.ipynb (or locally, with pip install -e ".[asr-models]"):
+polyflow-eval transcribe data/exports/cmu_ht_v0.jsonl --backend whisper --model-id openai/whisper-small \
+    --split test --output runs/asr/whisper-small
+
+# 3. Score each model, then build the table.
+polyflow-eval evaluate --model precomputed --predictions runs/asr/whisper-small/predictions.jsonl \
+    --dataset data/exports/cmu_ht_v0.jsonl --split test --allow-unreviewed --output runs/asr/whisper-small/run
+polyflow-eval asr-report runs/asr/*/run --output reports/asr
+
+# 4. Optional: check 50 random test references by ear, then add the result to the report.
+polyflow-eval review listen --dataset data/external/cmu_ht_v0/tasks.jsonl \
+    --decisions data/review/cmu_ht_v0.decisions.jsonl --reviewer <your-name>
+polyflow-eval asr-report runs/asr/*/run --output reports/asr --spot-check data/review/cmu_ht_v0.spot_check.json \
+    --decisions data/review/cmu_ht_v0.decisions.jsonl --spot-check-dataset data/external/cmu_ht_v0/tasks.jsonl
+```
+
+- **`transcribe`** saves a transcript after every clip, so re-running the same command resumes. It records the model's resolved commit, decoding settings, hardware and library versions (`transcribe.json`), and the time per clip (`timing.jsonl`). It refuses to resume with different settings, or if the model's commit changed. Backends: `whisper` (language forced to Haitian Creole), `mms` (`hat` adapter), `qwen3-asr`. Output length is capped by clip length to stop runaway repetition.
+- **`evaluate`** reads `transcribe.json` for the model's name and version. It copies the timing files into the run, and refuses predictions made on a different dataset file.
+- **`asr-report`** recomputes everything from the runs:
+  - WER and CER with 95% intervals from a **speaker bootstrap**: speakers are resampled, because test has only 15.
+  - WER with accents ignored.
+  - WER on utterances without digits in the reference.
+  - WER by region and by gender.
+  - Failed, empty and runaway outputs, and the share of substitutions, deletions and insertions.
+  - Median and p90 latency, real-time factor and hardware.
+
+  Models whose cards list CMU recordings in training are shown in a separate, not-comparable section (`asr/registry.py`). Unreviewed references are labelled.
+- **`review listen`** plays a seeded random sample of clips and records "right" or "wrong" as normal review decisions. The report turns them into a reference error rate with a Wilson 95% interval.
+- `export` now rewrites relative audio paths, so an exported dataset still finds its audio.
+
 ## Repository layout
 
 ```
@@ -552,6 +591,7 @@ data/validation/    saved validation results for the synthetic set
 data/cache/         downloaded corpora (git-ignored)
 data/external/      ingested corpora; audio/ inside is git-ignored
 examples/           the committed demo reports (speech; agent)
+notebooks/          Colab notebook that runs ASR models (scoring stays local)
 src/polyflow_eval/  the package (see Architecture)
 tests/              unit and end-to-end tests
 Makefile            install, test, demo, agent-demo, check, regenerate, clean

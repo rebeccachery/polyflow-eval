@@ -60,6 +60,99 @@ def add_parsers(sub) -> None:
     ingest.add_argument("--ffmpeg", help="Path to ffmpeg, if it is not on PATH.")
     ingest.set_defaults(func=_cmd_ingest)
 
+    transcribe = sub.add_parser(
+        "transcribe",
+        help="Run a speech recognition model over a dataset and save its transcripts (resumable).",
+        description=(
+            "Run one ASR model over the transcription tasks of a dataset and save the transcripts, "
+            "timing and the exact model revision to --output. Re-running with the same settings "
+            "resumes where it stopped. Score the result with: polyflow-eval evaluate --model "
+            "precomputed --predictions <output>/predictions.jsonl. Needs: pip install -e \".[asr-models]\"."
+        ),
+    )
+    transcribe.add_argument("dataset", help="Dataset JSONL (audio paths are relative to it).")
+    from polyflow_eval.asr.models import BACKENDS
+
+    transcribe.add_argument("--backend", required=True, choices=sorted(BACKENDS))
+    transcribe.add_argument("--model-id", required=True, help="Hugging Face model ID, e.g. openai/whisper-small.")
+    transcribe.add_argument("--revision", help="Model commit or tag to pin (recommended).")
+    transcribe.add_argument("--split", choices=["train", "dev", "test"], help="Only tasks in this split.")
+    transcribe.add_argument("--output", required=True, help="Output folder.")
+    transcribe.add_argument("--device", default="auto", help="auto (cuda, then mps, then cpu), cuda, mps or cpu.")
+    transcribe.add_argument("--batch-size", type=int, default=1, help="Clips per batch (default 1: cleanest latency).")
+    transcribe.add_argument("--num-beams", type=int, default=1, help="Beam size (default 1: greedy).")
+    transcribe.add_argument("--limit", type=int, help="Only the first N selected clips (smoke test).")
+    transcribe.set_defaults(func=_cmd_transcribe)
+
+    report = sub.add_parser(
+        "asr-report",
+        help="Compare ASR runs: WER/CER with speaker-bootstrap intervals, breakdowns, latency.",
+        description=(
+            "Build a Markdown and JSON comparison of evaluation runs made on the same dataset and tasks "
+            "(one per model). Every number is recomputed from the saved predictions and the dataset."
+        ),
+    )
+    report.add_argument("runs", nargs="+", help="Evaluation run folders.")
+    report.add_argument("--output", required=True, help="Folder for asr_report.md and asr_report.json.")
+    report.add_argument("--dataset", help="Dataset file, if it moved since the runs were made.")
+    report.add_argument("--spot-check", help="Sample file from 'review listen' (needs --decisions).")
+    report.add_argument("--decisions", help="Review decisions file with the spot-check answers.")
+    report.add_argument(
+        "--spot-check-dataset",
+        help="The dataset the spot check was done on (the ingested tasks.jsonl, not an export: "
+        "decisions are tied to the exact task content, including its audio path).",
+    )
+    report.set_defaults(func=_cmd_asr_report)
+
+
+def _cmd_asr_report(args) -> int:
+    from polyflow_eval.asr.benchmark import build_report, spot_check, write_report
+
+    if len({bool(args.spot_check), bool(args.decisions), bool(args.spot_check_dataset)}) > 1:
+        print("error: --spot-check, --decisions and --spot-check-dataset go together", file=sys.stderr)
+        return 2
+    try:
+        spot = spot_check(args.spot_check, args.decisions, args.spot_check_dataset) if args.spot_check else None
+        report = build_report(args.runs, args.dataset, spot)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    md, js = write_report(report, args.output)
+    for s in report["models"]:
+        ci = s["wer_ci95"]
+        ci_text = f" [{100 * ci[0]:.1f}, {100 * ci[1]:.1f}]" if ci else ""
+        flag = "  (trained on CMU)" if s["model"]["trained_on_cmu"] == "yes" else ""
+        wer = "n/a" if s["wer"] is None else f"{100 * s['wer']:.1f}%"
+        print(f"  {s['model']['name']}: WER {wer}{ci_text}{flag}")
+    print(f"Wrote {md} and {js}")
+    return 0
+
+
+def _cmd_transcribe(args) -> int:
+    from polyflow_eval.asr.models import BACKENDS
+    from polyflow_eval.asr.transcribe import ResumeMismatch, run_transcription
+    from polyflow_eval.dataset import DatasetValidationError, load_dataset
+    from polyflow_eval.generation.pipeline import file_sha256
+
+    try:
+        tasks = load_dataset(args.dataset)
+        backend = BACKENDS[args.backend](
+            args.model_id, revision=args.revision, device=args.device,
+            batch_size=args.batch_size, num_beams=args.num_beams,
+        )
+        result = run_transcription(
+            tasks, args.dataset, file_sha256(args.dataset), backend, args.output,
+            split=args.split, limit=args.limit, progress=print,
+        )
+    except (DatasetValidationError, ResumeMismatch, FileNotFoundError, ImportError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    state = "complete" if result["complete"] else "incomplete (run the same command again to resume)"
+    print(f"Done: {result['selected']} clips, {result['failed']} failed; {state}.")
+    print(f"Next: polyflow-eval evaluate --model precomputed --predictions {Path(args.output) / 'predictions.jsonl'} "
+          f"--dataset {args.dataset}" + (f" --split {args.split}" if args.split else "") + " --allow-unreviewed")
+    return 0 if result["failed"] == 0 else 1
+
 
 def _cmd_ingest(args) -> int:
     from polyflow_eval.asr import cmu

@@ -242,11 +242,13 @@ class PrecomputedAdapter(ModelAdapter):
     A task with no line in the file is recorded as a failed prediction.
     """
 
-    def __init__(self, path: Union[str, Path], name: str, version: str) -> None:
+    def __init__(self, path: Union[str, Path], name: str, version: str, extra_config: Optional[dict] = None) -> None:
         if not name or not version:
             raise ValueError("a precomputed model needs a name and a version")
         self.name, self.version = name, version
         self.path = Path(path)
+        # Settings of the program that produced the predictions (e.g. decoding).
+        self.extra_config = dict(extra_config or {})
         self._by_id: dict[str, dict] = {}
         with self.path.open(encoding="utf-8") as handle:
             for line_no, line in enumerate(handle, start=1):
@@ -262,7 +264,7 @@ class PrecomputedAdapter(ModelAdapter):
 
     @property
     def config(self) -> dict:
-        return {"predictions_file": self.path.name}
+        return {"predictions_file": self.path.name, **self.extra_config}
 
     def predict(self, task: BaseTask) -> Prediction:
         record = self._by_id.get(task.task_id)

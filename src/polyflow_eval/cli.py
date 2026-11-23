@@ -10,6 +10,8 @@
 ``polyflow-eval report --runs RUN ...``    write a benchmark report
 ``polyflow-eval demo``                     run everything on the bundled data
 ``polyflow-eval ingest-asr cmu``          turn a speech corpus into tasks with real audio
+``polyflow-eval transcribe``              run a speech model over a dataset (resumable)
+``polyflow-eval asr-report RUN ...``      compare ASR runs: WER/CER with speaker-bootstrap intervals
 """
 
 from __future__ import annotations
