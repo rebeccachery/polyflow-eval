@@ -151,6 +151,14 @@ def score_run(run_dir: PathLike, dataset_path: Optional[PathLike] = None) -> dic
     transcribe = summary["model"]["config"].get("transcribe", {})
     timing_path = Path(run_dir) / "timing_summary.json"
     timing = json.loads(timing_path.read_text(encoding="utf-8")) if timing_path.exists() else None
+    meta_path = Path(run_dir) / "transcribe.json"
+    if timing is not None and meta_path.exists():
+        # Re-derive the machine from the sessions: timing summaries written before
+        # this fix took it from the last session, even one that transcribed nothing.
+        from polyflow_eval.asr.transcribe import transcribing_machine
+
+        sessions = json.loads(meta_path.read_text(encoding="utf-8")).get("sessions", [])
+        timing = {**timing, "machine": transcribing_machine(sessions) or timing.get("machine")}
     return {
         "run_id": summary["run_id"],
         "run_dir": str(run_dir),

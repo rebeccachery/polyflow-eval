@@ -47,6 +47,19 @@ def _read_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
+def transcribing_machine(sessions: Sequence[dict]) -> Optional[dict]:
+    """Hardware of the latest session that transcribed clips.
+
+    A re-run with nothing left to do still adds a session, but it never loads
+    the model, so its hardware is only the requested device (often "auto").
+    Reporting that session would hide the machine that did the work.
+    """
+    for session in reversed(sessions):
+        if session.get("clips"):
+            return session.get("hardware")
+    return sessions[-1].get("hardware") if sessions else None
+
+
 def select_tasks(tasks: Sequence[BaseTask], split: Optional[str] = None, limit: Optional[int] = None) -> list:
     chosen = [
         t for t in tasks
@@ -146,7 +159,7 @@ def run_transcription(
     timing_rows = _read_jsonl(out / TIMING_FILE)
     summary = summarize_timing(timing_rows, backend.settings())
     machines = {json.dumps(s["hardware"], sort_keys=True) for s in meta["sessions"] if s["clips"]}
-    summary["machine"] = meta["sessions"][-1]["hardware"]
+    summary["machine"] = transcribing_machine(meta["sessions"])
     summary["sessions"] = len(meta["sessions"])
     if len(machines) > 1:
         summary["warning"] = "clips were transcribed on more than one machine; latency mixes them"

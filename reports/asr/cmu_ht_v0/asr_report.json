@@ -1,0 +1,983 @@
+{
+  "dataset": {
+    "path": "data/exports/cmu_ht_v0.jsonl",
+    "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+    "split": "test",
+    "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+    "by_review_status": {
+      "unreviewed": 680
+    },
+    "utterances": 680,
+    "hours": 1.794,
+    "speakers": 15
+  },
+  "method": {
+    "normalization": {
+      "lowercase": true,
+      "strip_punctuation": true,
+      "strip_diacritics": false
+    },
+    "confidence_intervals": "speaker bootstrap, 1000 resamples, seed 0",
+    "runaway_output": "more than 2 x reference words + 5"
+  },
+  "spot_check": {
+    "sample": {
+      "split": "test",
+      "size": 50,
+      "seed": 0
+    },
+    "checked": 50,
+    "approved": 50,
+    "rejected": 0,
+    "undecided": 0,
+    "reference_error_rate": 0.0,
+    "reference_error_rate_ci95": [
+      0.0,
+      0.0714
+    ],
+    "rejection_reasons": []
+  },
+  "models": [
+    {
+      "run_id": "f909d0d893c2",
+      "run_dir": "runs/asr/cmu_ht_v0/scored/mms-1b-all",
+      "model": {
+        "name": "facebook/mms-1b-all",
+        "version": "3d33597edbda",
+        "settings": {
+          "backend": "mms",
+          "model_id": "facebook/mms-1b-all",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "target_lang": "hat",
+          "decoding": "greedy CTC",
+          "resolved_revision": "3d33597edbdaaba14a8e858e2c8caa76e3cec0cd"
+        },
+        "parameters": "965M",
+        "license": "cc-by-nc-4.0 (non-commercial)",
+        "trained_on_cmu": "unknown",
+        "source": "model card does not list CMU",
+        "checked_on": "2026-11-21"
+      },
+      "dataset": {
+        "path": "data/exports/cmu_ht_v0.jsonl",
+        "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+        "split": "test",
+        "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+        "by_review_status": {
+          "unreviewed": 680
+        }
+      },
+      "utterances": 680,
+      "hours": 1.794,
+      "speakers": 15,
+      "normalization": {
+        "lowercase": true,
+        "strip_punctuation": true,
+        "strip_diacritics": false
+      },
+      "wer": 0.155052,
+      "wer_ci95": [
+        0.140427,
+        0.175082
+      ],
+      "cer": 0.045593,
+      "cer_ci95": [
+        0.035769,
+        0.061387
+      ],
+      "wer_no_accents": 0.145429,
+      "no_digit_subset": {
+        "utterances": 607,
+        "speakers": 15,
+        "wer": 0.14517
+      },
+      "digit_subset": {
+        "utterances": 73,
+        "speakers": 15,
+        "wer": 0.24063
+      },
+      "by_region": {
+        "East of Haiti": {
+          "utterances": 62,
+          "speakers": 2,
+          "wer": 0.215488
+        },
+        "North of Haiti": {
+          "utterances": 194,
+          "speakers": 4,
+          "wer": 0.145459
+        },
+        "South of Haiti": {
+          "utterances": 15,
+          "speakers": 1,
+          "wer": 0.159533
+        },
+        "West of Haiti": {
+          "utterances": 409,
+          "speakers": 9,
+          "wer": 0.1502
+        }
+      },
+      "by_gender": {
+        "female": {
+          "utterances": 399,
+          "speakers": 9,
+          "wer": 0.143406
+        },
+        "male": {
+          "utterances": 281,
+          "speakers": 7,
+          "wer": 0.171503
+        }
+      },
+      "errors": {
+        "substitution_rate": 0.103678,
+        "deletion_rate": 0.036008,
+        "insertion_rate": 0.015366
+      },
+      "outputs": {
+        "answered": 680,
+        "failed_or_abstained": 0,
+        "empty": 0,
+        "runaway": 0
+      },
+      "timing": {
+        "machine": {
+          "device": "cuda",
+          "machine": "x86_64",
+          "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+          "torch": "2.14.1+cu130",
+          "gpu": "Tesla T4"
+        },
+        "model_settings": {
+          "backend": "mms",
+          "model_id": "facebook/mms-1b-all",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "target_lang": "hat",
+          "decoding": "greedy CTC"
+        },
+        "predictions_timed": 680,
+        "answered": 680,
+        "total_seconds": 245.596,
+        "median_seconds": 0.324524,
+        "p90_seconds": 0.483918,
+        "audio_seconds": 6459.464,
+        "real_time_factor": 0.038021,
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+        "sessions": 2
+      }
+    },
+    {
+      "run_id": "c3b088eb220d",
+      "run_dir": "runs/asr/cmu_ht_v0/scored/whisper-large-v3-turbo",
+      "model": {
+        "name": "openai/whisper-large-v3-turbo",
+        "version": "41f01f3fe87f",
+        "settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-large-v3-turbo",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe",
+          "resolved_revision": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
+        },
+        "parameters": "809M",
+        "license": "mit",
+        "trained_on_cmu": "unknown",
+        "source": "training data not public",
+        "checked_on": "2026-11-21"
+      },
+      "dataset": {
+        "path": "data/exports/cmu_ht_v0.jsonl",
+        "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+        "split": "test",
+        "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+        "by_review_status": {
+          "unreviewed": 680
+        }
+      },
+      "utterances": 680,
+      "hours": 1.794,
+      "speakers": 15,
+      "normalization": {
+        "lowercase": true,
+        "strip_punctuation": true,
+        "strip_diacritics": false
+      },
+      "wer": 0.518082,
+      "wer_ci95": [
+        0.490978,
+        0.550722
+      ],
+      "cer": 0.150544,
+      "cer_ci95": [
+        0.132445,
+        0.17178
+      ],
+      "wer_no_accents": 0.450722,
+      "no_digit_subset": {
+        "utterances": 607,
+        "speakers": 15,
+        "wer": 0.516015
+      },
+      "digit_subset": {
+        "utterances": 73,
+        "speakers": 15,
+        "wer": 0.535982
+      },
+      "by_region": {
+        "East of Haiti": {
+          "utterances": 62,
+          "speakers": 2,
+          "wer": 0.534512
+        },
+        "North of Haiti": {
+          "utterances": 194,
+          "speakers": 4,
+          "wer": 0.493747
+        },
+        "South of Haiti": {
+          "utterances": 15,
+          "speakers": 1,
+          "wer": 0.571984
+        },
+        "West of Haiti": {
+          "utterances": 409,
+          "speakers": 9,
+          "wer": 0.525312
+        }
+      },
+      "by_gender": {
+        "female": {
+          "utterances": 399,
+          "speakers": 9,
+          "wer": 0.517164
+        },
+        "male": {
+          "utterances": 281,
+          "speakers": 7,
+          "wer": 0.519378
+        }
+      },
+      "errors": {
+        "substitution_rate": 0.39539,
+        "deletion_rate": 0.073335,
+        "insertion_rate": 0.049356
+      },
+      "outputs": {
+        "answered": 680,
+        "failed_or_abstained": 0,
+        "empty": 0,
+        "runaway": 1
+      },
+      "timing": {
+        "machine": {
+          "device": "cuda",
+          "machine": "x86_64",
+          "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+          "torch": "2.14.1+cu130",
+          "gpu": "Tesla T4"
+        },
+        "model_settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-large-v3-turbo",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe"
+        },
+        "predictions_timed": 680,
+        "answered": 680,
+        "total_seconds": 239.184,
+        "median_seconds": 0.35359,
+        "p90_seconds": 0.410006,
+        "audio_seconds": 6459.464,
+        "real_time_factor": 0.037028,
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+        "sessions": 2
+      }
+    },
+    {
+      "run_id": "c9b6024a1c3d",
+      "run_dir": "runs/asr/cmu_ht_v0/scored/whisper-large-v3",
+      "model": {
+        "name": "openai/whisper-large-v3",
+        "version": "06f233fe06e7",
+        "settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-large-v3",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe",
+          "resolved_revision": "06f233fe06e710322aca913c1bc4249a0d71fce1"
+        },
+        "parameters": "1.54B",
+        "license": "apache-2.0",
+        "trained_on_cmu": "unknown",
+        "source": "training data not public",
+        "checked_on": "2026-11-21"
+      },
+      "dataset": {
+        "path": "data/exports/cmu_ht_v0.jsonl",
+        "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+        "split": "test",
+        "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+        "by_review_status": {
+          "unreviewed": 680
+        }
+      },
+      "utterances": 680,
+      "hours": 1.794,
+      "speakers": 15,
+      "normalization": {
+        "lowercase": true,
+        "strip_punctuation": true,
+        "strip_diacritics": false
+      },
+      "wer": 0.520565,
+      "wer_ci95": [
+        0.50274,
+        0.537087
+      ],
+      "cer": 0.148308,
+      "cer_ci95": [
+        0.135286,
+        0.161726
+      ],
+      "wer_no_accents": 0.448238,
+      "no_digit_subset": {
+        "utterances": 607,
+        "speakers": 15,
+        "wer": 0.521641
+      },
+      "digit_subset": {
+        "utterances": 73,
+        "speakers": 15,
+        "wer": 0.511244
+      },
+      "by_region": {
+        "East of Haiti": {
+          "utterances": 62,
+          "speakers": 2,
+          "wer": 0.557239
+        },
+        "North of Haiti": {
+          "utterances": 194,
+          "speakers": 4,
+          "wer": 0.508972
+        },
+        "South of Haiti": {
+          "utterances": 15,
+          "speakers": 1,
+          "wer": 0.548638
+        },
+        "West of Haiti": {
+          "utterances": 409,
+          "speakers": 9,
+          "wer": 0.519516
+        }
+      },
+      "by_gender": {
+        "female": {
+          "utterances": 399,
+          "speakers": 9,
+          "wer": 0.518357
+        },
+        "male": {
+          "utterances": 281,
+          "speakers": 7,
+          "wer": 0.523685
+        }
+      },
+      "errors": {
+        "substitution_rate": 0.404548,
+        "deletion_rate": 0.071628,
+        "insertion_rate": 0.044389
+      },
+      "outputs": {
+        "answered": 680,
+        "failed_or_abstained": 0,
+        "empty": 0,
+        "runaway": 0
+      },
+      "timing": {
+        "machine": {
+          "device": "cuda",
+          "machine": "x86_64",
+          "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+          "torch": "2.14.1+cu130",
+          "gpu": "Tesla T4"
+        },
+        "model_settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-large-v3",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe"
+        },
+        "predictions_timed": 680,
+        "answered": 680,
+        "total_seconds": 792.751,
+        "median_seconds": 1.19784,
+        "p90_seconds": 1.499795,
+        "audio_seconds": 6459.464,
+        "real_time_factor": 0.122727,
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+        "sessions": 2
+      }
+    },
+    {
+      "run_id": "cd3e605bc95e",
+      "run_dir": "runs/asr/cmu_ht_v0/scored/whisper-small",
+      "model": {
+        "name": "openai/whisper-small",
+        "version": "973afd24965f",
+        "settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-small",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe",
+          "resolved_revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+        },
+        "parameters": "242M",
+        "license": "apache-2.0",
+        "trained_on_cmu": "unknown",
+        "source": "training data not public",
+        "checked_on": "2026-11-21"
+      },
+      "dataset": {
+        "path": "data/exports/cmu_ht_v0.jsonl",
+        "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+        "split": "test",
+        "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+        "by_review_status": {
+          "unreviewed": 680
+        }
+      },
+      "utterances": 680,
+      "hours": 1.794,
+      "speakers": 15,
+      "normalization": {
+        "lowercase": true,
+        "strip_punctuation": true,
+        "strip_diacritics": false
+      },
+      "wer": 0.86109,
+      "wer_ci95": [
+        0.82607,
+        0.904159
+      ],
+      "cer": 0.324059,
+      "cer_ci95": [
+        0.286656,
+        0.364231
+      ],
+      "wer_no_accents": 0.825935,
+      "no_digit_subset": {
+        "utterances": 607,
+        "speakers": 15,
+        "wer": 0.862881
+      },
+      "digit_subset": {
+        "utterances": 73,
+        "speakers": 15,
+        "wer": 0.845577
+      },
+      "by_region": {
+        "East of Haiti": {
+          "utterances": 62,
+          "speakers": 2,
+          "wer": 0.864478
+        },
+        "North of Haiti": {
+          "utterances": 194,
+          "speakers": 4,
+          "wer": 0.89913
+        },
+        "South of Haiti": {
+          "utterances": 15,
+          "speakers": 1,
+          "wer": 0.821012
+        },
+        "West of Haiti": {
+          "utterances": 409,
+          "speakers": 9,
+          "wer": 0.843875
+        }
+      },
+      "by_gender": {
+        "female": {
+          "utterances": 399,
+          "speakers": 9,
+          "wer": 0.835388
+        },
+        "male": {
+          "utterances": 281,
+          "speakers": 7,
+          "wer": 0.897397
+        }
+      },
+      "errors": {
+        "substitution_rate": 0.623623,
+        "deletion_rate": 0.20208,
+        "insertion_rate": 0.035387
+      },
+      "outputs": {
+        "answered": 680,
+        "failed_or_abstained": 0,
+        "empty": 0,
+        "runaway": 4
+      },
+      "timing": {
+        "machine": {
+          "device": "cuda",
+          "machine": "x86_64",
+          "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+          "torch": "2.14.1+cu130",
+          "gpu": "Tesla T4"
+        },
+        "model_settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-small",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe"
+        },
+        "predictions_timed": 680,
+        "answered": 680,
+        "total_seconds": 334.393,
+        "median_seconds": 0.475981,
+        "p90_seconds": 0.6322,
+        "audio_seconds": 6459.464,
+        "real_time_factor": 0.051768,
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+        "sessions": 2
+      }
+    },
+    {
+      "run_id": "f7d1e12ad375",
+      "run_dir": "runs/asr/cmu_ht_v0/scored/whisper-tiny",
+      "model": {
+        "name": "openai/whisper-tiny",
+        "version": "169d4a4341b3",
+        "settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-tiny",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe",
+          "resolved_revision": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af"
+        },
+        "parameters": "38M",
+        "license": "apache-2.0",
+        "trained_on_cmu": "unknown",
+        "source": "training data not public",
+        "checked_on": "2026-11-21"
+      },
+      "dataset": {
+        "path": "data/exports/cmu_ht_v0.jsonl",
+        "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+        "split": "test",
+        "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+        "by_review_status": {
+          "unreviewed": 680
+        }
+      },
+      "utterances": 680,
+      "hours": 1.794,
+      "speakers": 15,
+      "normalization": {
+        "lowercase": true,
+        "strip_punctuation": true,
+        "strip_diacritics": false
+      },
+      "wer": 1.119742,
+      "wer_ci95": [
+        1.052373,
+        1.202907
+      ],
+      "cer": 0.60476,
+      "cer_ci95": [
+        0.519494,
+        0.70431
+      ],
+      "wer_no_accents": 1.106395,
+      "no_digit_subset": {
+        "utterances": 607,
+        "speakers": 15,
+        "wer": 1.123009
+      },
+      "digit_subset": {
+        "utterances": 73,
+        "speakers": 15,
+        "wer": 1.091454
+      },
+      "by_region": {
+        "East of Haiti": {
+          "utterances": 62,
+          "speakers": 2,
+          "wer": 1.007576
+        },
+        "North of Haiti": {
+          "utterances": 194,
+          "speakers": 4,
+          "wer": 1.19304
+        },
+        "South of Haiti": {
+          "utterances": 15,
+          "speakers": 1,
+          "wer": 0.972763
+        },
+        "West of Haiti": {
+          "utterances": 409,
+          "speakers": 9,
+          "wer": 1.107046
+        }
+      },
+      "by_gender": {
+        "female": {
+          "utterances": 399,
+          "speakers": 9,
+          "wer": 1.075944
+        },
+        "male": {
+          "utterances": 281,
+          "speakers": 7,
+          "wer": 1.181614
+        }
+      },
+      "errors": {
+        "substitution_rate": 0.628046,
+        "deletion_rate": 0.327332,
+        "insertion_rate": 0.164364
+      },
+      "outputs": {
+        "answered": 680,
+        "failed_or_abstained": 0,
+        "empty": 0,
+        "runaway": 24
+      },
+      "timing": {
+        "machine": {
+          "device": "cuda",
+          "machine": "x86_64",
+          "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+          "torch": "2.14.1+cu130",
+          "gpu": "Tesla T4"
+        },
+        "model_settings": {
+          "backend": "whisper",
+          "model_id": "openai/whisper-tiny",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe"
+        },
+        "predictions_timed": 680,
+        "answered": 680,
+        "total_seconds": 174.556,
+        "median_seconds": 0.215641,
+        "p90_seconds": 0.334956,
+        "audio_seconds": 6459.464,
+        "real_time_factor": 0.027023,
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+        "sessions": 2
+      }
+    },
+    {
+      "run_id": "7b55ed9c27ae",
+      "run_dir": "runs/asr/cmu_ht_v0/scored/whisper-medium-hat",
+      "model": {
+        "name": "phatjmo/whisper-medium-hat",
+        "version": "9b0575ee9735",
+        "settings": {
+          "backend": "whisper",
+          "model_id": "phatjmo/whisper-medium-hat",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe",
+          "resolved_revision": "9b0575ee9735b982a52732905e3ce1c77b138b01"
+        },
+        "parameters": "764M",
+        "license": "apache-2.0",
+        "trained_on_cmu": "yes",
+        "source": "model card: fine-tuned on phatjmo/cmu_haitian",
+        "checked_on": "2026-11-21"
+      },
+      "dataset": {
+        "path": "data/exports/cmu_ht_v0.jsonl",
+        "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+        "split": "test",
+        "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+        "by_review_status": {
+          "unreviewed": 680
+        }
+      },
+      "utterances": 680,
+      "hours": 1.794,
+      "speakers": 15,
+      "normalization": {
+        "lowercase": true,
+        "strip_punctuation": true,
+        "strip_diacritics": false
+      },
+      "wer": 0.001009,
+      "wer_ci95": [
+        0.0,
+        0.003503
+      ],
+      "cer": 0.00104,
+      "cer_ci95": [
+        0.0,
+        0.003607
+      ],
+      "wer_no_accents": 0.001009,
+      "no_digit_subset": {
+        "utterances": 607,
+        "speakers": 15,
+        "wer": 0.001125
+      },
+      "digit_subset": {
+        "utterances": 73,
+        "speakers": 15,
+        "wer": 0.0
+      },
+      "by_region": {
+        "East of Haiti": {
+          "utterances": 62,
+          "speakers": 2,
+          "wer": 0.010943
+        },
+        "North of Haiti": {
+          "utterances": 194,
+          "speakers": 4,
+          "wer": 0.0
+        },
+        "South of Haiti": {
+          "utterances": 15,
+          "speakers": 1,
+          "wer": 0.0
+        },
+        "West of Haiti": {
+          "utterances": 409,
+          "speakers": 9,
+          "wer": 0.0
+        }
+      },
+      "by_gender": {
+        "female": {
+          "utterances": 399,
+          "speakers": 9,
+          "wer": 0.0
+        },
+        "male": {
+          "utterances": 281,
+          "speakers": 7,
+          "wer": 0.002434
+        }
+      },
+      "errors": {
+        "substitution_rate": 7.8e-05,
+        "deletion_rate": 0.000931,
+        "insertion_rate": 0.0
+      },
+      "outputs": {
+        "answered": 680,
+        "failed_or_abstained": 0,
+        "empty": 0,
+        "runaway": 0
+      },
+      "timing": {
+        "machine": {
+          "device": "cuda",
+          "machine": "x86_64",
+          "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+          "torch": "2.14.1+cu130",
+          "gpu": "Tesla T4"
+        },
+        "model_settings": {
+          "backend": "whisper",
+          "model_id": "phatjmo/whisper-medium-hat",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "language": "ht",
+          "task": "transcribe"
+        },
+        "predictions_timed": 680,
+        "answered": 680,
+        "total_seconds": 632.723,
+        "median_seconds": 0.951292,
+        "p90_seconds": 1.196451,
+        "audio_seconds": 6459.464,
+        "real_time_factor": 0.097953,
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+        "sessions": 2
+      }
+    },
+    {
+      "run_id": "ee7efb5a05ab",
+      "run_dir": "runs/asr/cmu_ht_v0/scored/oswald-asr-0.6-v2",
+      "model": {
+        "name": "jsbeaudry/Oswald-ASR-0.6-V2",
+        "version": "d5511c7c6b26",
+        "settings": {
+          "backend": "qwen3-asr",
+          "model_id": "jsbeaudry/Oswald-ASR-0.6-V2",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "prompt": "language Haitian Creole<asr_text>",
+          "resolved_revision": "d5511c7c6b26c735576e0a314a78d37609a3b150"
+        },
+        "parameters": "0.6B (per name)",
+        "license": "apache-2.0",
+        "trained_on_cmu": "yes",
+        "source": "model card: read_cmu, 12.1 h, 3,782 training clips",
+        "checked_on": "2026-11-21"
+      },
+      "dataset": {
+        "path": "data/exports/cmu_ht_v0.jsonl",
+        "sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+        "split": "test",
+        "task_ids_sha256": "f7657930626bba3cd18d37e0719551ed69014315cc9235e308fb64033b6a1622",
+        "by_review_status": {
+          "unreviewed": 680
+        }
+      },
+      "utterances": 680,
+      "hours": 1.794,
+      "speakers": 15,
+      "normalization": {
+        "lowercase": true,
+        "strip_punctuation": true,
+        "strip_diacritics": false
+      },
+      "wer": 0.046252,
+      "wer_ci95": [
+        0.033666,
+        0.064827
+      ],
+      "cer": 0.020318,
+      "cer_ci95": [
+        0.010811,
+        0.03455
+      ],
+      "wer_no_accents": 0.044156,
+      "no_digit_subset": {
+        "utterances": 607,
+        "speakers": 15,
+        "wer": 0.044062
+      },
+      "digit_subset": {
+        "utterances": 73,
+        "speakers": 15,
+        "wer": 0.065217
+      },
+      "by_region": {
+        "East of Haiti": {
+          "utterances": 62,
+          "speakers": 2,
+          "wer": 0.100168
+        },
+        "North of Haiti": {
+          "utterances": 194,
+          "speakers": 4,
+          "wer": 0.033986
+        },
+        "South of Haiti": {
+          "utterances": 15,
+          "speakers": 1,
+          "wer": 0.066148
+        },
+        "West of Haiti": {
+          "utterances": 409,
+          "speakers": 9,
+          "wer": 0.043153
+        }
+      },
+      "by_gender": {
+        "female": {
+          "utterances": 399,
+          "speakers": 9,
+          "wer": 0.045195
+        },
+        "male": {
+          "utterances": 281,
+          "speakers": 7,
+          "wer": 0.047744
+        }
+      },
+      "errors": {
+        "substitution_rate": 0.025842,
+        "deletion_rate": 0.009545,
+        "insertion_rate": 0.010865
+      },
+      "outputs": {
+        "answered": 680,
+        "failed_or_abstained": 0,
+        "empty": 0,
+        "runaway": 1
+      },
+      "timing": {
+        "machine": {
+          "device": "cuda",
+          "machine": "x86_64",
+          "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+          "torch": "2.14.1+cu130",
+          "gpu": "Tesla T4"
+        },
+        "model_settings": {
+          "backend": "qwen3-asr",
+          "model_id": "jsbeaudry/Oswald-ASR-0.6-V2",
+          "revision": null,
+          "batch_size": 1,
+          "num_beams": 1,
+          "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+          "prompt": "language Haitian Creole<asr_text>"
+        },
+        "predictions_timed": 680,
+        "answered": 680,
+        "total_seconds": 1310.763,
+        "median_seconds": 1.90454,
+        "p90_seconds": 2.431287,
+        "audio_seconds": 6459.464,
+        "real_time_factor": 0.202921,
+        "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+        "sessions": 2
+      }
+    }
+  ]
+}

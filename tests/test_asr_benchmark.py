@@ -160,6 +160,34 @@ def test_transcribe_resumes_and_refuses_other_settings(dataset, tmp_path, fake_b
         run_transcription(tasks, dataset, sha, FakeBackend("fake/exact"), out, split="dev", limit=3)
 
 
+def test_a_rerun_with_nothing_to_do_keeps_the_machine_that_did_the_work(dataset, tmp_path, fake_backend):
+    # As on Colab: a full run, then the same command again (nothing left, no model load).
+    tasks = load_dataset(dataset)
+    out, sha = tmp_path / "pred", file_sha256(dataset)
+    run_transcription(tasks, dataset, sha, FakeBackend("fake/exact"), out, split="test")
+    run_transcription(tasks, dataset, sha, FakeBackend("fake/exact"), out, split="test")
+    sessions = json.loads((out / "transcribe.json").read_text())["sessions"]
+    assert [s["clips"] > 0 for s in sessions] == [True, False]
+    assert sessions[1]["hardware"]["device"] == "auto"  # the no-op session only knows what was requested
+    assert json.loads((out / "timing_summary.json").read_text())["machine"]["device"] == "cpu"
+
+
+def test_report_takes_hardware_from_sessions_that_transcribed(dataset, tmp_path, fake_backend):
+    run = transcribe_and_score(dataset, tmp_path, "fake/exact")
+    # Simulate a run folder written before the fix: a no-op session last, and its
+    # hardware copied into timing_summary.json.
+    meta = json.loads((run / "transcribe.json").read_text())
+    meta["sessions"][0]["hardware"]["gpu"] = "Tesla T4"
+    meta["sessions"].append({**meta["sessions"][0], "clips": 0, "hardware": {"device": "auto", "machine": "x86_64"}})
+    (run / "transcribe.json").write_text(json.dumps(meta))
+    summary = json.loads((run / "timing_summary.json").read_text())
+    summary["machine"] = {"device": "auto", "machine": "x86_64"}
+    (run / "timing_summary.json").write_text(json.dumps(summary))
+    scored = score_run(run)
+    assert scored["timing"]["machine"]["gpu"] == "Tesla T4"
+    assert "| Tesla T4 |" in render_markdown(build_report([run]))
+
+
 def test_the_models_commit_is_recorded_and_must_not_change_on_resume(dataset, tmp_path, fake_backend, monkeypatch):
     tasks = load_dataset(dataset)
     out, sha = tmp_path / "pred", file_sha256(dataset)

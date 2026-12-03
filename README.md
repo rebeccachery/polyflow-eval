@@ -4,7 +4,10 @@ A reproducible pipeline for building, checking and running evaluation datasets, 
 
 It comes out of Polyflow, a speech and language platform for under-resourced languages, starting with Haitian Creole.
 
-> **Read this first.** The pipeline is complete and tested; the data is not yet a benchmark. The 36 seed tasks were drafted with LLM assistance and no human has reviewed them, the speech tasks have no audio yet, and the only models run so far are two rule-based baselines. The [example report](#11-example-report) shows exactly what that means for the numbers. [What is simulated or illustrative](#what-is-simulated-or-illustrative) lists every such part.
+> **Read this first.** There are two kinds of data here.
+>
+> - **Real speech (the ASR benchmark).** Seven speech recognition models have been run on 680 real recordings from the CMU Haitian Creole corpus. The [v0 results](#results-cmu_ht_v0-v0-2026-12-03) give word error rates with confidence intervals and list the known limitations. The references are the corpus's own transcripts; 50 of them were checked by ear.
+> - **Synthetic text tasks (the pipeline demo).** The 36 seed tasks were drafted with LLM assistance and no human has reviewed them, and the only models run on them are two rule-based baselines. The [example report](#11-example-report) shows exactly what that means for the numbers. [What is simulated or illustrative](#what-is-simulated-or-illustrative) lists every such part.
 
 ## Contents
 
@@ -22,7 +25,7 @@ It comes out of Polyflow, a speech and language platform for under-resourced lan
 12. [Limitations](#12-limitations)
 13. [Future directions](#13-future-directions)
 14. [Extension: agent evaluation](#14-extension-agent-evaluation)
-15. [Real-audio ASR data (in progress)](#15-real-audio-asr-data-in-progress)
+15. [Real-audio ASR benchmark](#15-real-audio-asr-benchmark)
 
 ## 1. Project overview
 
@@ -472,9 +475,9 @@ The `keyword` agent completes every easy and medium task and none of the 7 hard 
 - **Single turn.** No conversation history, no user follow-ups.
 - **The call limit is not sandboxing.** Agents run in-process and are trusted not to reach into the environment.
 
-## 15. Real-audio ASR data (in progress)
+## 15. Real-audio ASR benchmark
 
-This section adds real recordings, as the first step of a Haitian Creole ASR benchmark and a Whisper fine-tune. **No model has been run on real audio yet, and no audio or corpus-derived task file is committed.**
+This section adds real recordings and a Haitian Creole ASR benchmark built on them. The first results (v0, on the CMU test split) are [below](#results-cmu_ht_v0-v0-2026-12-03). The task files derived from the corpus are committed, but the audio is not (it is rebuilt from the pinned corpus revision).
 
 ### Scope changes (decided 2026-11-18)
 
@@ -489,7 +492,7 @@ The rest still holds: no paid APIs, no web dashboard, no fabricated results.
 
 | Use | Data | Status |
 |---|---|---|
-| Train and dev | [CMU Haitian Creole speech corpus](https://huggingface.co/datasets/phatjmo/cmu_haitian) (2010, read speech) | Ingest code done; not yet run on the real corpus |
+| Train and dev | [CMU Haitian Creole speech corpus](https://huggingface.co/datasets/phatjmo/cmu_haitian) (2010, read speech) | Ingested as `cmu_ht_v0` (4,485 tasks); test split benchmarked (v0) |
 | Final test | Polyflow's own recordings (private) | Being transcribed; ingest not built yet |
 
 Polyflow recordings will never be committed, published, or used to train the published model. Reports show aggregate numbers only.
@@ -538,7 +541,7 @@ polyflow-eval validate data/external/cmu_ht_v0/tasks.jsonl --no-seed-data
 - `--inspect` takes the same options and shows a `split_preview`: utterances, hours and speakers per split, before any audio is converted.
 - **Shared prompts.** Most sentences are read by 2 to 6 people, so keeping sentences apart removes part of train (about a quarter in the first preview). `--allow-shared-sentences` keeps speakers apart but lets sentences repeat. The manifest records that choice and counts the shared sentences.
 - **References are unreviewed.** They are the corpus's transcripts, not checked against the audio by Polyflow (`review_status: unreviewed`, `authoring: human`).
-- **Digits.** Some transcripts write numbers as digits ("15 sektanm"). `validate` flags them, and the manifest counts them per split. How to score them is a Sprint 7 decision.
+- **Digits.** Some transcripts write numbers as digits ("15 sektanm"). `validate` flags them, and the manifest counts them per split. How they are scored is described under [Results](#results-cmu_ht_v0-v0-2026-12-03).
 - **Contamination.** Public Haitian Whisper fine-tunes were trained on this corpus, so they may have seen any of it.
 - **Difficulty** for corpus utterances is only their word count (`metadata.difficulty_basis`), not a judgment of how hard they are.
 
@@ -570,7 +573,7 @@ polyflow-eval asr-report runs/asr/*/run --output reports/asr --spot-check data/r
 - **`transcribe`** saves a transcript after every clip, so re-running the same command resumes. It records the model's resolved commit, decoding settings, hardware and library versions (`transcribe.json`), and the time per clip (`timing.jsonl`). It refuses to resume with different settings, or if the model's commit changed. Backends: `whisper` (language forced to Haitian Creole), `mms` (`hat` adapter), `qwen3-asr`. Output length is capped by clip length to stop runaway repetition.
 - **`evaluate`** reads `transcribe.json` for the model's name and version. It copies the timing files into the run, and refuses predictions made on a different dataset file.
 - **`asr-report`** recomputes everything from the runs:
-  - WER and CER with 95% intervals from a **speaker bootstrap**: speakers are resampled, because test has only 15.
+  - WER and CER with 95% intervals from a **speaker bootstrap**: speakers are resampled, because test has only 15 speaker IDs.
   - WER with accents ignored.
   - WER on utterances without digits in the reference.
   - WER by region and by gender.
@@ -580,6 +583,41 @@ polyflow-eval asr-report runs/asr/*/run --output reports/asr --spot-check data/r
   Models whose cards list CMU recordings in training are shown in a separate, not-comparable section (`asr/registry.py`). Unreviewed references are labelled.
 - **`review listen`** plays a seeded random sample of clips and records "right" or "wrong" as normal review decisions. The report turns them into a reference error rate with a Wilson 95% interval.
 - `export` now rewrites relative audio paths, so an exported dataset still finds its audio.
+
+### Results: cmu_ht_v0 v0 (2026-12-03)
+
+The full report, with breakdowns by region and gender, output problems and latency, is [`reports/asr/cmu_ht_v0/asr_report.md`](reports/asr/cmu_ht_v0/asr_report.md). The numbers below are copied from it.
+
+**Setup.**
+- Test split of `cmu_ht_v0`: 680 utterances, 1.79 hours, 15 speaker IDs (16 people; see the limitations below).
+- Every model ran on a Tesla T4 in Colab, with greedy decoding and one clip at a time. Each model's exact commit is recorded in its `transcribe.json`.
+- Scoring was done locally. Text is lowercased and punctuation removed before comparison; accents are kept.
+
+| Model | License | WER % [95% CI] | CER % [95% CI] | WER, 607 utterances without digits |
+|---|---|---|---|---|
+| facebook/mms-1b-all | CC-BY-NC-4.0 (non-commercial) | 15.5 [14.0, 17.5] | 4.6 [3.6, 6.1] | 14.5 |
+| openai/whisper-large-v3-turbo | MIT | 51.8 [49.1, 55.1] | 15.1 [13.2, 17.2] | 51.6 |
+| openai/whisper-large-v3 | Apache-2.0 | 52.1 [50.3, 53.7] | 14.8 [13.5, 16.2] | 52.2 |
+| openai/whisper-small | Apache-2.0 | 86.1 [82.6, 90.4] | 32.4 [28.7, 36.4] | 86.3 |
+| openai/whisper-tiny | Apache-2.0 | 112.0 [105.2, 120.3] | 60.5 [51.9, 70.4] | 112.3 |
+
+Two further models, `phatjmo/whisper-medium-hat` (0.1% WER) and `jsbeaudry/Oswald-ASR-0.6-V2` (4.6%), were trained on CMU recordings. They are reported separately and are **not comparable**: whisper-medium-hat reproduces the test references exactly, including capital letters and punctuation.
+
+**Reading the table.**
+- WER above 100% means the model wrote more wrong words than the reference contains. whisper-tiny produced 24 runaway outputs, each more than twice as long as its reference.
+- Whisper writes Haitian Creole with French-style spelling and splits words differently ("mette" for "mete", "kon sa" for "konsa"). Ignoring accents lowers its WER by about 7 points.
+- Whisper large-v3 and large-v3-turbo are statistically tied. Turbo is about 3.3 times faster on the same GPU (real-time factor 0.037 vs 0.123).
+
+**How digits are scored.** Headline WER is computed on all 680 test utterances as written. 73 references contain digits ("187 tan", "19 mas"). Models that spell numbers out are penalized on these; MMS outputs no digits at all. WER on the 607 utterances without digits is reported alongside it and differs by at most 1.0 point for any model. Converting numbers to words before scoring is planned for v1.
+
+**Reference quality.** The references are the corpus's own transcripts. A reviewer listened to 50 randomly chosen test clips (seed 0) and found no wrong references: 0% wrong, with a 95% interval of 0–7.1% (Wilson).
+
+**Known limitations of v0.**
+- **Four test clips appear to stop partway through the sentence.** On each, MMS and Whisper large-v3 stop at the same point. They are `ext-cmuht-00e47ef6f9f820f2`, `ext-cmuht-17927a1248b4c9f9`, `ext-cmuht-59de5ed6722c1e87` and `ext-cmuht-f225d4a0c044ffb5`. They hold 84 of the 12,908 reference words, so they add at most about 0.6 points to any model's WER. They are kept in v0 and will be reviewed for v1.
+- **Two people share one speaker ID.** `cmu-ew` is a woman from the East (20 clips) and a man from the West (50 clips) with the same initials. The split is still speaker-disjoint, because merging keeps both in one split. But the bootstrap treats them as one speaker, so the intervals are slightly off, and the region and gender tables count 16 speakers. The speaker ID will include the gender/region code in v1.
+- **A lot of Bible text.** At least 181 of the 680 references (27%) are Bible verses; this count is a keyword match on words such as Seyè, Bondye and Izrayèl, so it is a lower bound. MMS was trained largely on recordings of Bible readings, so part of its lead may come from the text domain rather than from general Haitian Creole speech.
+- **Read speech from 2010, with 15 test speaker IDs.** This says little about conversational or noisy speech. Polyflow's own held-out recordings are the next test set.
+- **Contamination.** Only the two models above say they were trained on CMU data. The training data of the other models was not checked clip by clip.
 
 ## Repository layout
 
