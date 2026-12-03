@@ -1,0 +1,26 @@
+{
+  "machine": {
+    "device": "auto",
+    "machine": "x86_64",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "torch": "2.14.1+cu130"
+  },
+  "model_settings": {
+    "backend": "mms",
+    "model_id": "facebook/mms-1b-all",
+    "revision": null,
+    "batch_size": 1,
+    "num_beams": 1,
+    "target_lang": "hat",
+    "decoding": "greedy CTC"
+  },
+  "predictions_timed": 680,
+  "answered": 680,
+  "total_seconds": 245.596,
+  "median_seconds": 0.324524,
+  "p90_seconds": 0.483918,
+  "audio_seconds": 6459.464,
+  "real_time_factor": 0.038021,
+  "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+  "sessions": 2
+}

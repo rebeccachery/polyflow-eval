@@ -1,0 +1,55 @@
+{
+  "identity": {
+    "dataset_sha256": "ae338806f8d92d947eff133e997ed80923dbc2290a75a7daa16686905e22c350",
+    "split": "test",
+    "limit": null,
+    "settings": {
+      "backend": "whisper",
+      "model_id": "openai/whisper-large-v3",
+      "revision": null,
+      "batch_size": 1,
+      "num_beams": 1,
+      "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+      "language": "ht",
+      "task": "transcribe"
+    }
+  },
+  "dataset_path": "data/exports/cmu_ht_v0.jsonl",
+  "sessions": [
+    {
+      "polyflow_eval_version": "0.5.0",
+      "resolved_revision": "06f233fe06e710322aca913c1bc4249a0d71fce1",
+      "hardware": {
+        "device": "cuda",
+        "machine": "x86_64",
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "torch": "2.14.1+cu130",
+        "gpu": "Tesla T4"
+      },
+      "library_versions": {
+        "transformers": "5.22.1",
+        "torch": "2.14.1+cu130",
+        "huggingface_hub": "1.33.0"
+      },
+      "load_seconds": 37.139,
+      "clips": 680
+    },
+    {
+      "polyflow_eval_version": "0.5.0",
+      "resolved_revision": "06f233fe06e710322aca913c1bc4249a0d71fce1",
+      "hardware": {
+        "device": "auto",
+        "machine": "x86_64",
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "torch": "2.14.1+cu130"
+      },
+      "library_versions": {
+        "transformers": "5.22.1",
+        "torch": "2.14.1+cu130",
+        "huggingface_hub": "1.33.0"
+      },
+      "load_seconds": 0.0,
+      "clips": 0
+    }
+  ]
+}

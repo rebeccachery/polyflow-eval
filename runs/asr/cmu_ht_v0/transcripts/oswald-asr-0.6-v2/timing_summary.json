@@ -1,0 +1,27 @@
+{
+  "machine": {
+    "device": "cuda",
+    "machine": "x86_64",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "torch": "2.14.1+cu130",
+    "gpu": "Tesla T4"
+  },
+  "model_settings": {
+    "backend": "qwen3-asr",
+    "model_id": "jsbeaudry/Oswald-ASR-0.6-V2",
+    "revision": null,
+    "batch_size": 1,
+    "num_beams": 1,
+    "max_new_tokens_rule": "20 + 15 per second of the longest clip",
+    "prompt": "language Haitian Creole<asr_text>"
+  },
+  "predictions_timed": 680,
+  "answered": 680,
+  "total_seconds": 1310.763,
+  "median_seconds": 1.90454,
+  "p90_seconds": 2.431287,
+  "audio_seconds": 6459.464,
+  "real_time_factor": 0.202921,
+  "note": "Wall-clock time of each adapter.predict call, measured on the machine above; includes any model loading done inside predict.",
+  "sessions": 2
+}
