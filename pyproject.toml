@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,8 +7,15 @@ name = "polyflow-eval"
 version = "0.5.0"
 description = "Reproducible synthetic evaluation data pipeline and model benchmarking harness (initial domain: Haitian Creole speech AI)."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "data/external/cmu_ht_v0/LICENSE-CMU.txt"]
+authors = [{ name = "Rebecca Chery" }]
+keywords = ["evaluation", "benchmark", "speech recognition", "asr", "haitian creole", "low-resource languages"]
 requires-python = ">=3.10"
 dependencies = ["pydantic>=2.6,<3"]
+
+[project.urls]
+Repository = "https://github.com/rebeccachery/polyflow-eval"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]

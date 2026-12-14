@@ -2,7 +2,7 @@
 
 | Directory | Contents | `provenance.source` | ID prefix |
 |---|---|---|---|
-| `seed/` | Small, fixed, hand-curated task sets checked into the repo. | `seed` | `seed-` |
+| `seed/` | Small, fixed seed task sets checked into the repo (the current ones are LLM-drafted and unreviewed; see below). | `seed` | `seed-` |
 | `synthetic/` | Output of generators in this pipeline, each with a manifest. | `synthetic` | `syn-` |
 | `validation/` | Saved results of `polyflow-eval validate`. | | |
 | `review/` | Human review decisions. Does not exist until someone records one. | | |
@@ -42,7 +42,7 @@ Other things to know:
 ## `seed/ht_agent_seed_v0.jsonl`
 
 14 Haitian Creole requests for the optional agent extension (`agent_tool_use`
-tasks; see README section 14): 8 that need one tool call, 3 that need none,
+tasks; see docs/agent-evaluation.md): 8 that need one tool call, 3 that need none,
 and 3 written to be hard (an amount in words, a negated request, a request
 that needs two calls in order).
 

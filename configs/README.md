@@ -11,7 +11,7 @@ Pass one with `polyflow-eval evaluate --config <file>`.
 
 - `baseline_trivial.json`: always the first candidate intent; every word "correct".
 - `baseline_rules.json`: keyword rules for intent; word alignment for pronunciation.
-- `agent_trivial.json`, `agent_rules.json`: settings for `--model agent-baseline` (README section 14).
+- `agent_trivial.json`, `agent_rules.json`: settings for `--model agent-baseline` (see docs/agent-evaluation.md).
   `model.strategy` is `no_tools` or `keyword`; `model.max_tool_calls` defaults to 5.
 - `agent_demo.json`: what `make agent-demo` runs. Same keys as `demo.json`, plus `dataset_name`
   (the file name used inside the demo folder) and `model` (the adapter passed to `evaluate --model`).

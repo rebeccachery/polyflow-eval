@@ -9,6 +9,7 @@ from polyflow_eval.evaluation.adapters import (
     validate_output,
 )
 from polyflow_eval.evaluation.compare import IncomparableRunsError, compare_runs
+from polyflow_eval.evaluation.http_adapter import EndpointError, HTTPEndpointAdapter
 from polyflow_eval.evaluation.metrics import (
     Normalization,
     char_error_rate,
@@ -28,7 +29,9 @@ __all__ = [
     "BaselineAdapter",
     "CallableAdapter",
     "EvalConfig",
+    "EndpointError",
     "EvalRun",
+    "HTTPEndpointAdapter",
     "IncomparableRunsError",
     "ModelAdapter",
     "Normalization",

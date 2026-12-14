@@ -11,6 +11,10 @@ runs/
 demo/
 demo-agent/
 reports/
-# Downloaded corpora and converted audio (large; see README section 15)
+# Downloaded corpora and converted audio (large; see docs/asr-benchmark.md)
 data/cache/
 data/external/*/audio/
+
+# Private infrastructure, not part of the public harness
+db/
+.env*

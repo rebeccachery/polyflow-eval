@@ -63,11 +63,11 @@ def test_example_report_states_it_is_not_a_benchmark_result():
     assert "no task has been reviewed" in text
 
 
-def test_readme_example_report_excerpt_is_copied_verbatim():
-    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+def test_docs_example_report_excerpt_is_copied_verbatim():
+    readme = (REPO_ROOT / "docs" / "pipeline.md").read_text(encoding="utf-8")
     excerpt = readme.split("<!-- example-report:start -->")[1].split("<!-- example-report:end -->")[0]
     report_lines = set(EXAMPLE_REPORT.read_text(encoding="utf-8").splitlines())
     copied = [line for line in excerpt.splitlines() if line.strip() and not line.startswith("From **")]
     assert len(copied) > 10
     missing = [line for line in copied if line not in report_lines]
-    assert missing == [], "README excerpt differs from examples/demo_report.md; copy it again"
+    assert missing == [], "docs/pipeline.md excerpt differs from examples/demo_report.md; copy it again"

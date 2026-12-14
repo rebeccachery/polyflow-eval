@@ -1,0 +1,246 @@
+# The evaluation pipeline
+
+How `polyflow-eval` builds, checks and scores evaluation datasets. The examples use the bundled synthetic Haitian Creole text tasks; the [ASR benchmark](asr-benchmark.md) runs the same `evaluate` step on real speech, and the [agent extension](agent-evaluation.md) reuses it for tool-using agents.
+
+> The synthetic text tasks are a pipeline demo, not a benchmark. The 36 seed tasks were drafted with LLM assistance and have not yet been reviewed by a Haitian Creole speaker, and the only models run on them are two rule-based baselines. [What is simulated or illustrative](#what-is-simulated-or-illustrative) lists every such part.
+
+## Why this problem matters
+
+Most speech and language benchmarks are built for a handful of high-resource languages. For a language like Haitian Creole there is little labelled evaluation data, so teams either do without measurement or generate test data synthetically.
+
+Synthetic data is how evaluation scales, but it fails quietly. A generator can change a sentence's meaning while keeping its label. A variant of a training example can end up in the test set. A file can say "verified" when nobody checked it. Each of these makes a model look better than it is, and none of them is visible in a headline score.
+
+This project is built around those failure modes. Every task records where it came from and how far it has been checked. Validation reports what it can and cannot establish. Human review decisions are tied to the exact content reviewed. Evaluation refuses unreviewed data unless told otherwise, never drops a task the model failed on, and writes results that can be reproduced byte for byte. The same machinery is meant to carry over to other domains, including agent tasks.
+
+## Dataset schema
+
+A dataset is a JSONL file with one task per line. Every task shares the same envelope:
+
+| Field | Description |
+|---|---|
+| `task_id` | Lowercase slug, unique within a dataset. Starts with `seed-` or `syn-`, which must match `provenance.source`. |
+| `task_type` | `speech_transcription`, `intent_classification` or `pronunciation_evaluation` (or `agent_tool_use`, see the [agent extension](agent-evaluation.md)); decides the shape of `input` and `reference`. |
+| `language` | Language tag, e.g. `ht`. |
+| `input` / `reference` | What the model is given, and the expected answer. Typed per task type (below). |
+| `difficulty` | `easy`, `medium` or `hard`. |
+| `metadata` | Free-form flat key/value pairs. |
+| `provenance` | Where the task came from and how far it has been checked. |
+| `split` | Optional: `train`, `dev` or `test`. |
+
+| Task type | `input` | `reference` |
+|---|---|---|
+| `speech_transcription` | `audio_uri` (null until recorded), `duration_seconds` | `transcript` |
+| `intent_classification` | `text`, `candidate_intents` | `intent`, which must be one of the candidates |
+| `pronunciation_evaluation` | `target_text`, plus `attempt_text` and/or `audio_uri` | `is_correct`, and word-level `errors` that must reproduce the attempt from the target |
+
+Provenance keeps three things separate, because they vary independently:
+
+| Field | Values |
+|---|---|
+| `source` | `seed` (curated and checked in) or `synthetic` (made by a generator) |
+| `authoring` | `human`, `llm_assisted` or `programmatic` |
+| `review_status` | `unreviewed`, `human_reviewed` or `human_verified`; anything but `unreviewed` requires `reviewed_by` and `reviewed_at` |
+| `generator` | Required for synthetic tasks: name, version, random seed, parent task IDs, strategy, and exactly what was changed |
+
+A real record from the seed file:
+
+```json
+{"task_id": "seed-ht-intent-002", "task_type": "intent_classification", "language": "ht",
+ "input": {"text": "Konbyen sa koute?", "candidate_intents": ["greeting", "ask_price", "ask_directions", "ask_time", "request_medical_help", "request_repetition", "send_money", "weather_query"]},
+ "reference": {"intent": "ask_price"}, "difficulty": "easy", "metadata": {"phrasing": "direct"},
+ "provenance": {"source": "seed", "authoring": "llm_assisted", "created_by": "claude (LLM draft, Sprint 1)", "created_at": "2026-11-10", "review_status": "unreviewed"}}
+```
+
+Validation is strict: unknown fields, untrimmed or non-NFC text (important for Creole accents), and type coercion (`"2"` for `2`) are all rejected, with the line, task ID and field in the message. To add a task type, such as an agent task, define its input and reference models and a `BaseTask` subclass, then add it to the `EvalTask` union in `schema.py`. Loading, filtering, validation and the CLI work on the shared envelope.
+
+## Generation pipeline
+
+`polyflow-eval generate` applies hand-written rules to each seed task:
+
+| Strategy | Applies to | Example | What it claims |
+|---|---|---|---|
+| `contraction` | transcription, intent | `n ap ale` ↔ `nou ap ale` | same meaning expected |
+| `politeness_frame` | single questions | `Ki lè li ye?` → `Ki lè li ye, souple?` | same meaning expected |
+| `orthographic_noise` | intent | lowercase, no punctuation, no accents; difficulty +1 | same meaning expected |
+| `lexical_substitution` | transcription, intent | `manman mwen` → `sè mwen` | meaning changes, same label expected |
+| `error_removal` | pronunciation | correct one or all of the learner's errors; reference recomputed | reference recomputed |
+| `error_injection` | pronunciation | add one simulated vowel error; reference recomputed | reference recomputed |
+
+- **Claims are expectations, not guarantees.** Every generated task is written as `unreviewed`, and the claim is recorded so a reviewer knows what to check.
+- **Reproducible.** Randomness is derived from `(seed, parent task ID)`, task IDs are derived from content, and a manifest records the configuration and hashes of the seed and output files. The same inputs give a byte-identical file; a test regenerates the committed synthetic set and fails if it drifts.
+- **Never padded.** The 36 seeds and the six strategies that apply to them yield 121 distinct variations in total. Asking for more reports a shortfall rather than inventing duplicates.
+- **Optional LLM generator.** `LLMGenerator` takes any client object with a `complete(prompt)` method. No provider is bundled and the CLI doesn't use it.
+
+## Validation and review
+
+`polyflow-eval validate` writes one result per task per check, each with `task_id`, `check_name`, `status`, `severity`, `reason` and `metadata`. A task's verdict is its worst result.
+
+| Check | Catches | Result |
+|---|---|---|
+| `schema` | invalid JSON, missing or malformed fields | failed |
+| `unique_task_id`, `exact_duplicate` | repeated IDs; same input and reference as another task or a seed | failed |
+| `near_duplicate` | text ≥ 0.9 similar to a task from a *different* seed | needs_review |
+| `provenance`, `parent_exists` | no parent or strategy recorded; parent missing or of another type | failed |
+| `review_claim` | claims review with no matching recorded approval | failed |
+| `split_leakage` | one seed family spread across train/dev/test | failed |
+| `task_specific` | stray characters or digits in transcripts (needs_review); audio copied from the parent, changed label set (failed) | mixed |
+| `reference_consistency` | label changed from the parent; same text with two labels; edit not what its strategy records | failed |
+| `semantic_review` | edits a machine can't judge: word swaps, simulated errors, LLM-drafted text | needs_review |
+| `dataset_manifest` | seed data or dataset changed since generation | needs_review |
+
+Rules are configurable (`--disable`, `--near-duplicate-threshold`, or a JSON `--config`).
+
+**Review** (`polyflow-eval review list | show | approve | reject | run | status`) shows each flagged task next to its parent with the reasons it was flagged. Decisions go to an append-only file with the reviewer, reason, time and a hash of the task content; the latest decision wins and editing a task invalidates its decision. Approving records `human_reviewed`; `human_verified` is recorded only with `--verified`. A task that failed validation can't be approved.
+
+**Export** always drops validation failures, drops rejected tasks by default, can keep only approved tasks (`--exclude-unreviewed`), stamps approvals into provenance, and assigns splits by seed family so a seed and its variants never straddle splits.
+
+## Evaluation methodology
+
+A model plugs in through one interface:
+
+```python
+class ModelAdapter:
+    def predict(self, task) -> Prediction: ...   # Prediction.ok(output) | .abstain(reason) | .failed(error)
+```
+
+| Adapter | Use |
+|---|---|
+| `BaselineAdapter` | Deterministic rules, no network. Intent: first candidate, or keyword rules. Pronunciation: every word "correct", or word alignment of target and written attempt. Transcription: abstains (no recognizer). |
+| `PrecomputedAdapter` (`--model precomputed`) | Scores a JSONL file of outputs produced by any model elsewhere. |
+| `CallableAdapter` / your own subclass | Wraps a Python function or a live model. |
+
+The runner:
+
+1. **Refuses unreviewed data by default.** `--allow-unreviewed` overrides this, and the results are marked as not benchmark results.
+2. **Never drops a task.** An exception, a missing prediction or malformed output becomes a `failed` record with the error text.
+3. **Counts non-answers against the model.** An abstained or failed task is scored as an empty transcript, a wrong label, or every word `unclear`; `*_answered_only` metrics are stored alongside.
+4. **Identifies each run by its inputs.** The run ID hashes the model name, version and settings, the scoring settings, the dataset and the package version. There are no timestamps, so the same inputs give identical files.
+
+`compare` refuses runs made on different tasks or scoring settings and reports differences without a significance test.
+
+## Metrics
+
+| Task | Metric | Definition |
+|---|---|---|
+| Transcription | WER | (substitutions + deletions + insertions) / reference words, summed over all tasks |
+| | CER | the same, over characters (single spaces count) |
+| Intent | Accuracy | correct / all tasks |
+| | Precision, recall, F1 | per label, macro-averaged over labels seen in references or predictions; 0 where undefined |
+| Pronunciation | Word-level correctness | target words whose predicted label (`correct`, `mispronounced`, `missing`, `unclear`) equals the reference label / all target words |
+| | Missing/unclear rate | words labelled `missing` or `unclear` / all target words |
+| All | Abstention rate, failure rate | tasks declined, or that errored / all tasks |
+
+Transcripts are lowercased and stripped of punctuation before WER/CER; accents are kept because they distinguish Creole words (`pe` / `pè`). The metrics are tested against hand-worked examples (`tests/test_metrics.py`), including the classic `kitten`/`sitting` edit distance and a constant-prediction case for macro scores.
+
+## Example commands
+
+```bash
+# Inspect and validate
+polyflow-eval inspect data/seed/ht_seed_v0.jsonl --task-type intent_classification --show 2
+polyflow-eval validate data/synthetic/ht_synthetic_v0.jsonl
+
+# Generate (this reproduces the committed synthetic file exactly)
+polyflow-eval generate --count 100 --seed 0 --created-at 2026-11-10
+
+# Review flagged tasks, then export only approved ones
+polyflow-eval review list
+polyflow-eval review run --reviewer YOUR_NAME
+polyflow-eval review approve TASK_ID --reviewer YOUR_NAME --reason "Reads naturally."
+polyflow-eval export --exclude-unreviewed --assign-splits
+
+# Evaluate and compare
+polyflow-eval evaluate --model baseline --config configs/baseline_rules.json --model-version rules \
+    --dataset data/exports/ht_synthetic_v0.jsonl --output runs/rules
+polyflow-eval evaluate --model precomputed --predictions my_model_outputs.jsonl \
+    --model-name my-model --model-version 2026-11 --dataset data/exports/ht_synthetic_v0.jsonl --output runs/mine
+polyflow-eval compare runs/rules runs/mine
+
+# Report
+polyflow-eval report --runs runs/rules runs/mine --output reports/report.md
+```
+
+`make help` lists the other targets: `check` (validate the committed data), `regenerate` (rebuild the committed generated files after changing seeds, rules or the version) and `clean`.
+
+## Example report
+
+[`examples/demo_report.md`](../examples/demo_report.md) is the unedited output of `make demo`; a test regenerates it and fails if it changes. Excerpts, copied verbatim:
+
+<!-- example-report:start -->
+From **Model runs**:
+
+| Run | Run ID | Tasks | Answered | Abstained | Failed | Transcription WER ↓ | Intent accuracy ↑ | Pronunciation word accuracy ↑ |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline trivial | `06fdfe8d6f49` | 100 | 67 | 33 | 0 | 1.000 | 0.116 | 0.804 |
+| baseline rules | `6eb46cc4bae0` | 100 | 67 | 33 | 0 | 1.000 | 1.000 | 1.000 |
+
+From **Model comparison** (A = trivial, B = rules):
+
+| Task type | Per-task score | B better | A better | Same |
+| --- | --- | --- | --- | --- |
+| speech_transcription | wer | 0 | 0 | 33 |
+| intent_classification | correct | 38 | 0 | 5 |
+| pronunciation_evaluation | word_accuracy | 15 | 0 | 9 |
+
+From **Representative failure cases** (baseline trivial):
+
+**intent_classification**: 38 of 43 not perfect (38 wrong, 0 abstained, 0 failed)
+
+- `syn-ht-intent-002-politeness-frame-52c20728` (easy, wrong)
+  - input: Eskize m, konbyen sa koute?
+  - reference: ask_price
+  - prediction: greeting
+- `syn-ht-intent-002-orthographic-noise-545ccf56` (medium, wrong)
+  - input: konbyen sa koute
+  - reference: ask_price
+  - prediction: greeting
+- `syn-ht-intent-002-politeness-frame-fad59236` (easy, wrong)
+  - input: Konbyen sa koute, tanpri?
+  - reference: ask_price
+  - prediction: greeting
+- … and 35 more wrong answers
+
+From **Limitations** (first five of thirteen items):
+
+- 100 of 100 evaluated tasks are unreviewed. Their references may be wrong, so the scores above are not benchmark results.
+- No human review decision has been recorded for any generated task.
+- 36 of 36 seed tasks were drafted with LLM assistance; every generated task inherits their content.
+- None of the 57 audio-based tasks has audio, so no speech model can be evaluated on them.
+- 24 pronunciation tasks give a written attempt instead of a recording. Scores on them measure text comparison, not listening.
+<!-- example-report:end -->
+
+The `rules` baseline's perfect intent and pronunciation scores are a finding about the dataset, not the baseline. Eight keyword rules solve the intent task. The pronunciation references were made by editing text, and the baseline recovers them by comparing text. No transcription task was answered, because there is no audio.
+
+## Limitations
+
+### What is simulated or illustrative
+
+| Part | Status |
+|---|---|
+| Seed sentences (36) | Drafted with LLM assistance; not reviewed by a Haitian Creole speaker. Marked `llm_assisted` / `unreviewed`. |
+| Synthetic tasks (100) | Produced by rules from the seeds; unreviewed. Some variants are grammatical but odd. |
+| Word lists for substitutions (`generation/lexicon.py`) | LLM-drafted; unreviewed. |
+| Intent labels (8) | Illustrative, not a Polyflow product taxonomy. |
+| Pronunciation attempts | Written renderings of what a learner might say, not recordings. Injected errors are simulated vowel confusions, not observed learner errors. |
+| Audio | None. All transcription tasks have `audio_uri: null`. |
+| Difficulty labels | The author's judgment, not calibrated against model or human performance. |
+| Baseline models | Rule-based reference points, not trained models. The keyword rules were written for these sentences. |
+| Human review | None recorded for the synthetic text tasks. The workflow is implemented and tested, and has been used on real data: the [ASR benchmark](asr-benchmark.md) records 12 rejected clips and a 50-clip listening check. |
+
+### Other limitations
+
+- Validation is structural: it can't tell whether a sentence is natural, a label is right, or a simulated error is realistic. That is what review is for.
+- Near-duplicate detection compares characters, so paraphrases with different wording are missed.
+- With 24 to 43 tasks per type and no significance test, small differences between runs are noise.
+- Pronunciation metrics are word-level and don't measure whether inserted words are detected.
+- Reviewer identity is a typed name, not an authenticated account.
+- The generator stamps the package version into every synthetic task, so a version bump requires `make regenerate`.
+
+## Future directions
+
+- **Real data:** record audio for the transcription and pronunciation tasks, import existing Polyflow recordings with consent recorded, and replace the illustrative intent labels with Polyflow's own.
+- **Human review at scale:** native-speaker review of every seed and flagged task, multiple reviewers per item, and agreement statistics in the report.
+- **Harder, independent items:** intent examples written by people other than the rule author, and pronunciation tasks built from real learner audio.
+- **Real model adapters:** a local open-source speech recognizer and an optional LLM, each behind `ModelAdapter`, with nothing required for the baseline workflow.
+- **Statistics:** bootstrap confidence intervals and paired significance tests in `compare` and the report.
+- **Agent evaluation:** a minimal version exists ([agent extension](agent-evaluation.md)). Next: an LLM agent behind `AgentAdapter`, a judge behind `Judge` with its agreement against human reviewers measured, more multi-step tasks, tasks where the right move is to ask or refuse, and more than one accepted trajectory per task.
+- **Smaller fixes:** give the generator its own version number so package releases don't force regeneration; semantic near-duplicate detection.

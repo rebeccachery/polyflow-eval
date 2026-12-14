@@ -15,6 +15,7 @@ from polyflow_eval.dataset import DatasetValidationError, load_dataset
 from polyflow_eval.evaluation import (
     BaselineAdapter,
     EvalConfig,
+    HTTPEndpointAdapter,
     IncomparableRunsError,
     PrecomputedAdapter,
     UnreviewedDataError,
@@ -27,7 +28,7 @@ from polyflow_eval.generation.pipeline import file_sha256
 from polyflow_eval.schema import TaskType
 
 DEFAULT_DATASET = "data/exports/ht_synthetic_v0.jsonl"
-MODELS = ("baseline", "agent-baseline", "precomputed")
+MODELS = ("baseline", "agent-baseline", "precomputed", "http")
 
 
 def add_parsers(sub) -> None:
@@ -46,6 +47,11 @@ def add_parsers(sub) -> None:
     evaluate.add_argument("--model-version", help="Version label stored with the results. Required for --model precomputed.")
     evaluate.add_argument("--model-name", help="Model name stored with the results (precomputed models).")
     evaluate.add_argument("--predictions", help="JSONL file of predictions, for --model precomputed.")
+    evaluate.add_argument(
+        "--endpoint",
+        help="Base URL of a served speech model (polyflow-inference), for --model http. "
+        "Use one deployment's URL, not a gateway that splits traffic between versions.",
+    )
     evaluate.add_argument("--output", help="Directory for results. Default: runs/<model>-<run id>")
     evaluate.add_argument("--split", choices=["train", "dev", "test"], help="Only evaluate tasks in this split.")
     evaluate.add_argument("--task-type", action="append", choices=[t.value for t in TaskType], help="Only evaluate this task type. Repeatable.")
@@ -102,6 +108,14 @@ def _fmt(value) -> str:
     return str(value)
 
 
+def _http_settings(model: dict) -> dict:
+    """Model settings a config file may give --model http."""
+    unknown = set(model) - {"language", "timeout"}
+    if unknown:
+        raise ValueError(f"unknown http model setting: {', '.join(sorted(unknown))} (allowed: language, timeout)")
+    return dict(model)
+
+
 def _cmd_evaluate(args) -> int:
     if not Path(args.dataset).exists():
         raise CliError(
@@ -118,6 +132,16 @@ def _cmd_evaluate(args) -> int:
             adapter = BaselineAdapter(config.model, version=args.model_version)
         elif args.model == "agent-baseline":
             adapter = BaselineAgent(config.model, version=args.model_version)
+        elif args.model == "http":
+            if not args.endpoint:
+                raise CliError("--model http needs --endpoint URL (e.g. http://polyflow-asr:8000)")
+            adapter = HTTPEndpointAdapter(
+                args.endpoint,
+                args.dataset,
+                name=args.model_name or "polyflow-inference-asr",
+                version=args.model_version,
+                **_http_settings(config.model),
+            )
         else:
             if not args.predictions:
                 raise CliError("--model precomputed needs --predictions FILE and --model-version (the version is read from transcribe.json when present)")
@@ -164,6 +188,11 @@ def _cmd_evaluate(args) -> int:
     print(f"Run {summary['run_id']}: model {adapter.name} (version {adapter.version})")
     print(f"Dataset: {args.dataset}  ({counts['tasks']} tasks)")
     print(f"Predictions: {counts['ok']} answered, {counts['abstained']} abstained, {counts['failed']} failed")
+    if getattr(adapter, "mixed_versions", False):
+        print(
+            f"Warning: the endpoint answered with several model versions ({', '.join(sorted(adapter.versions_seen))}); "
+            f"answers not from {adapter.version} were recorded as failed."
+        )
 
     shown = {
         "speech_transcription": ["wer", "cer", "wer_answered_only", "cer_answered_only"],
