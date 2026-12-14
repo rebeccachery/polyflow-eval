@@ -2,7 +2,7 @@
 
 `--model http` scores a speech model that is already deployed behind an HTTP
 endpoint, such as the ASR service in
-[polyflow-inference](https://github.com/rebeccachery/polyflow-inference). The
+polyflow-inference (Polyflow's serving repo, currently private). The
 runner, metrics, normalization and run files are the same as for every other
 adapter, so a served model's numbers can be compared with the published
 benchmark using `polyflow-eval compare`.
