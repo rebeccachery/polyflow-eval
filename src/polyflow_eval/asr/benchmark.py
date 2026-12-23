@@ -17,6 +17,9 @@ Per model:
 - WER by speaker region and gender;
 - output problems: failed or unanswered, empty transcripts, runaway outputs
   (more than twice the reference's words plus 5), and insertion rate;
+- with a baseline model: each model's WER minus the baseline's, with a 95%
+  interval from resampling the same speakers for both (paired), which can
+  separate two models whose own intervals overlap;
 - latency and real-time factor from ``timing_summary.json`` if present.
 
 A prediction that failed or abstained counts as an empty transcript, as in
@@ -96,6 +99,39 @@ def speaker_bootstrap(per_utt: Sequence[EditCounts], speakers: Sequence[str],
     low = rates[int(0.025 * (len(rates) - 1))]
     high = rates[int(math.ceil(0.975 * (len(rates) - 1)))]
     return (round(low, 6), round(high, 6))
+
+
+def paired_wer_difference(ours: Sequence[EditCounts], baseline: Sequence[EditCounts], speakers: Sequence[str],
+                          samples: int = BOOTSTRAP_SAMPLES, seed: int = BOOTSTRAP_SEED) -> dict:
+    """WER(ours) - WER(baseline) on the same utterances; negative means ours is better.
+
+    Each resample draws speakers once and scores both models on them, so what
+    the two models find hard in common cancels out.
+    """
+    if not len(ours) == len(baseline) == len(speakers):
+        raise ValueError("paired comparison needs the same utterances for both models")
+    by_speaker: dict[str, list[int]] = defaultdict(lambda: [0, 0])  # [difference in errors, reference words]
+    for a, b, speaker in zip(ours, baseline, speakers):
+        if a.reference_length != b.reference_length:
+            raise ValueError("paired comparison needs the same references for both models")
+        by_speaker[speaker][0] += a.errors - b.errors
+        by_speaker[speaker][1] += a.reference_length
+    groups = list(by_speaker.values())
+    total = sum(g[1] for g in groups)
+    result = {"wer_difference": _round(sum(g[0] for g in groups) / total) if total else None, "ci95": None}
+    if len(groups) < 2 or not total:
+        return result
+    rng = random.Random(seed)
+    diffs = []
+    for _ in range(samples):
+        drawn = [groups[rng.randrange(len(groups))] for _ in groups]
+        length = sum(g[1] for g in drawn)
+        if length:
+            diffs.append(sum(g[0] for g in drawn) / length)
+    diffs.sort()
+    result["ci95"] = (_round(diffs[int(0.025 * (len(diffs) - 1))]),
+                      _round(diffs[int(math.ceil(0.975 * (len(diffs) - 1)))]))
+    return result
 
 
 def load_utterances(run_dir: PathLike, dataset_path: Optional[PathLike] = None) -> tuple[dict, list[Utterance]]:
@@ -247,8 +283,33 @@ def spot_check(sample_path: PathLike, decisions_path: PathLike, dataset_path: Pa
 # --------------------------------------------------------------------------
 
 
+def compare_with_baseline(scores: Sequence[dict], baseline: str, dataset_path: Optional[PathLike] = None) -> dict:
+    """Paired WER differences against one model. Models trained on CMU are left out."""
+    matches = [s for s in scores if s["model"]["name"] == baseline]
+    if len(matches) != 1:
+        raise ValueError(f"--baseline {baseline}: expected one run of that model, found {len(matches)}")
+
+    def words(score: dict) -> dict[str, tuple[str, EditCounts]]:
+        norm = Normalization(**score["normalization"])
+        _, utts = load_utterances(score["run_dir"], dataset_path)
+        return {u.task_id: (u.speaker, word_edit_counts(u.reference, u.hypothesis, norm)) for u in utts}
+
+    base = words(matches[0])
+    differences = []
+    for s in scores:
+        if s is matches[0] or s["model"]["trained_on_cmu"] == "yes":
+            continue
+        ours = words(s)
+        if ours.keys() != base.keys():
+            raise ValueError(f"{s['model']['name']} and {baseline} were not scored on the same clips")
+        ids = sorted(base)
+        differences.append({"model": s["model"]["name"], **paired_wer_difference(
+            [ours[i][1] for i in ids], [base[i][1] for i in ids], [base[i][0] for i in ids])})
+    return {"baseline": baseline, "differences": sorted(differences, key=lambda d: d["wer_difference"] or 0.0)}
+
+
 def build_report(run_dirs: Sequence[PathLike], dataset_path: Optional[PathLike] = None,
-                 spot: Optional[dict] = None) -> dict:
+                 spot: Optional[dict] = None, baseline: Optional[str] = None) -> dict:
     scores = [score_run(d, dataset_path) for d in run_dirs]
     if not scores:
         raise ValueError("give at least one run")
@@ -256,6 +317,7 @@ def build_report(run_dirs: Sequence[PathLike], dataset_path: Optional[PathLike] 
     if len(keys) > 1:
         raise ValueError("the runs were made on different datasets or different tasks; they cannot share a table")
     first = scores[0]
+    paired = {"paired_comparison": compare_with_baseline(scores, baseline, dataset_path)} if baseline else {}
     return {
         "dataset": {**first["dataset"], "utterances": first["utterances"], "hours": first["hours"],
                     "speakers": first["speakers"]},
@@ -266,6 +328,7 @@ def build_report(run_dirs: Sequence[PathLike], dataset_path: Optional[PathLike] 
         },
         "spot_check": spot,
         "models": sorted(scores, key=lambda s: (s["model"]["trained_on_cmu"] == "yes", s["wer"] if s["wer"] is not None else 9)),
+        **paired,
     }
 
 
@@ -275,6 +338,22 @@ def _pct(value: Optional[float]) -> str:
 
 def _ci(ci) -> str:
     return "" if not ci else f" [{100 * ci[0]:.1f}, {100 * ci[1]:.1f}]"
+
+
+def _points(value: Optional[float]) -> str:
+    return "n/a" if value is None else f"{100 * value:+.1f}"
+
+
+def _points_ci(ci) -> str:
+    return "" if not ci else f" [{100 * ci[0]:+.1f}, {100 * ci[1]:+.1f}]"
+
+
+def _reading(ci) -> str:
+    if not ci:
+        return "no interval"
+    if ci[1] < 0:
+        return "fewer errors"
+    return "more errors" if ci[0] > 0 else "not separated"
 
 
 def _latency(t: Optional[dict]) -> tuple[str, str, str]:
@@ -322,6 +401,17 @@ def render_markdown(report: dict) -> str:
         lines += ["## Models trained on CMU data (not comparable)", "",
                   "Their model cards list CMU Haitian Creole recordings in training, so they may have heard these "
                   "test clips. Shown for completeness only.", "", header, rule, *[row(s) for s in dirty], ""]
+
+    paired = report.get("paired_comparison")
+    if paired:
+        lines += [f"## Paired comparison with {paired['baseline']}", "",
+                  f"WER of each model minus WER of {paired['baseline']}, in points, on the same clips. Negative means fewer "
+                  "errors. The interval resamples the same speakers for both models; if it includes 0, this test set "
+                  "does not separate the two.", "",
+                  "| Model | WER difference [95% CI] | Reading |", "|---|---|---|"]
+        for c in paired["differences"]:
+            lines.append(f"| {c['model']} | {_points(c['wer_difference'])}{_points_ci(c['ci95'])} | {_reading(c['ci95'])} |")
+        lines.append("")
 
     groups = sorted({g for s in report["models"] for g in s["by_region"]})
     lines += ["## WER % by speaker region", "", "| Model | " + " | ".join(groups) + " |",

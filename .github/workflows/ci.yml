@@ -27,6 +27,8 @@ jobs:
         run: make check
       - name: Test
         run: make test
+      - name: Rescore the ASR benchmark
+        run: make rescore
       - name: Demo
         run: make demo
       - name: Agent demo

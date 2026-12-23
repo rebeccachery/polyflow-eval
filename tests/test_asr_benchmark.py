@@ -12,9 +12,12 @@ from pathlib import Path
 import pytest
 
 from polyflow_eval.asr import models
-from polyflow_eval.asr.benchmark import build_report, render_markdown, score_run, speaker_bootstrap, spot_check, wilson_interval
+from polyflow_eval.asr.benchmark import (
+    build_report, paired_wer_difference, render_markdown, score_run, speaker_bootstrap, spot_check, wilson_interval,
+)
 from polyflow_eval.asr.ingest import CorpusMeta, SourceUtterance, ingest
 from polyflow_eval.asr.models import ASRBackend, Clip, max_new_tokens
+from polyflow_eval.asr.registry import model_facts
 from polyflow_eval.asr.spotcheck import listen, load_or_create_sample, make_sample
 from polyflow_eval.asr.transcribe import ResumeMismatch, run_transcription, select_tasks
 from polyflow_eval.cli import main
@@ -232,9 +235,85 @@ def test_models_report_missing_libraries_clearly():
             models.WhisperBackend("openai/whisper-tiny").load()
     else:
         pytest.skip("transformers is installed")
-    assert set(models.BACKENDS) == {"whisper", "mms", "qwen3-asr"}
+    assert set(models.BACKENDS) == {"whisper", "mms", "qwen3-asr", "omniasr-ctc", "omniasr-llm"}
     assert models.WhisperBackend("x").settings()["language"] == "ht"
     assert "max_new_tokens_rule" not in models.MMSBackend("x").settings()
+    assert models.OmniASRLLMBackend("x").settings()["language"] == "ht"
+    ctc = models.OmniASRCTCBackend("x").settings()
+    assert ctc["language"] is None and "max_new_tokens_rule" not in ctc
+
+
+def test_omniasr_needs_a_recent_transformers(monkeypatch):
+    class Old:
+        __version__ = "5.23.0"
+
+    monkeypatch.setattr(models, "_transformers", lambda: Old)
+    for backend in (models.OmniASRCTCBackend, models.OmniASRLLMBackend):
+        with pytest.raises(ImportError, match=r"transformers>=5.24 \(installed: 5.23.0\)"):
+            backend("x").load()
+
+
+def test_omniasr_counts_gpus_and_refuses_to_spill_onto_the_cpu():
+    used = models.OmniASRLLMBackend._gpus_used
+    assert used({"a": 0, "b": 0}) == 1
+    assert used({"a": 0, "b": 1}) == 2
+    for place in ("cpu", "disk"):
+        with pytest.raises(ValueError, match="does not fit"):
+            used({"a": 0, "b": place})
+
+
+def _tiny_omniasr(folder, kind):
+    """A random, very small Omnilingual ASR checkpoint, so the real library code runs offline."""
+    import transformers as tf
+    from tokenizers import Tokenizer, decoders, pre_tokenizers
+    from tokenizers.models import WordLevel
+
+    extra = ["<extra_id_0>", "<extra_id_1>", "<|lang:auto|>", "<|lang:hat_latn|>"] if kind == "llm" else []
+    vocab = {c: i for i, c in enumerate(["<s>", "<pad>", "</s>", "<unk>", *" abcdefghijklmnopqrstuvwxyzèò", *extra])}
+    raw = Tokenizer(WordLevel(vocab, unk_token="<unk>"))
+    raw.pre_tokenizer, raw.decoder = pre_tokenizers.Split("", "isolated"), decoders.Fuse()
+    tokenizer = tf.PreTrainedTokenizerFast(
+        tokenizer_object=raw, bos_token="<s>", pad_token="<pad>", eos_token="</s>", unk_token="<unk>",
+        additional_special_tokens=extra, padding_side="left")
+    audio = dict(hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4, conv_dim=[16] * 7,
+                 num_conv_pos_embeddings=16, num_conv_pos_embedding_groups=4)
+    ids = dict(bos_token_id=0, pad_token_id=1, eos_token_id=2)
+    features = tf.OmniASRFeatureExtractor()
+    if kind == "ctc":
+        tf.OmniASRForCTC(tf.OmniASRCTCConfig(audio_config=audio, vocab_size=len(vocab), **ids)).save_pretrained(folder)
+        tf.OmniASRCTCProcessor(features, tokenizer).save_pretrained(folder)
+        return
+    text = dict(model_type="llama", hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
+                num_key_value_heads=4, head_dim=8, vocab_size=len(vocab), **ids)
+    config = tf.OmniASRConfig(audio_config=audio, text_config=text, audio_token_id=vocab["<extra_id_1>"], **ids)
+    tf.OmniASRForConditionalGeneration(config).save_pretrained(folder)
+    template = ("{%- for m in messages -%}{%- set ns = namespace(l='auto') -%}{%- for i in m['content'] -%}"
+                "{%- if i['type'] == 'audio' -%}<extra_id_1>{%- elif i['type'] == 'language' -%}"
+                "{%- set ns.l = i['language'] | lower -%}{%- endif -%}{%- endfor -%}"
+                "<extra_id_0><|lang:{{ ns.l }}|><s>{%- endfor -%}")
+    tf.OmniASRProcessor(features, tokenizer, chat_template=template).save_pretrained(folder)
+
+
+@pytest.mark.parametrize("kind", ["ctc", "llm"])
+def test_omniasr_backends_run_the_real_library_code(tmp_path, kind):
+    """Skipped unless torch and transformers>=5.24 are installed (CI does not install them)."""
+    tf = pytest.importorskip("transformers")
+    pytest.importorskip("torch")
+    if not hasattr(tf, "OmniASRForCTC"):
+        pytest.skip("transformers is older than 5.24")
+    _tiny_omniasr(tmp_path / "model", kind)
+    clips = []
+    for i, seconds in enumerate((1.3, 2.1)):
+        path = tmp_path / f"{i}.wav"
+        path.write_bytes(wav_bytes(seconds, 180 + 40 * i))
+        clips.append(Clip(str(i), path, seconds))
+    backend = models.BACKENDS[f"omniasr-{kind}"](str(tmp_path / "model"), device="cpu")
+    backend.load()
+    texts = [backend.transcribe([c])[0] for c in clips]
+    assert all(isinstance(t, str) and "<" not in t for t in texts)
+    assert backend.transcribe([clips[0]]) == [texts[0]]  # greedy decoding is repeatable
+    if kind == "llm":
+        assert all(len(t) <= max_new_tokens([c]) for t, c in zip(texts, clips))
 
 
 # ---- evaluate + report ------------------------------------------------------------
@@ -300,6 +379,47 @@ def test_report_separates_models_trained_on_cmu_and_refuses_mixed_datasets(datas
     other_run = transcribe_and_score(other_ds, other, "fake/exact")
     with pytest.raises(ValueError, match="different datasets"):
         build_report([clean, other_run])
+
+
+def test_paired_difference_known_values():
+    ours = [EditCounts(1, 0, 0, 10), EditCounts(2, 0, 0, 10), EditCounts(0, 0, 0, 10)]
+    worse = [EditCounts(3, 0, 0, 10), EditCounts(4, 0, 0, 10), EditCounts(2, 0, 0, 10)]
+    speakers = ["a", "b", "c"]
+    assert paired_wer_difference(ours, ours, speakers) == {"wer_difference": 0.0, "ci95": (0.0, 0.0)}
+    # Every speaker improves by the same amount, so the paired interval has no width,
+    # although the speakers themselves differ.
+    assert paired_wer_difference(ours, worse, speakers) == {"wer_difference": -0.2, "ci95": (-0.2, -0.2)}
+    assert paired_wer_difference(ours, worse, ["a"] * 3)["ci95"] is None
+    with pytest.raises(ValueError, match="same utterances"):
+        paired_wer_difference(ours, worse[:2], speakers)
+    with pytest.raises(ValueError, match="same references"):
+        paired_wer_difference(ours, [EditCounts(0, 0, 0, 9)] * 3, speakers)
+
+
+def test_report_compares_with_a_baseline_only_when_asked(dataset, tmp_path, fake_backend, capsys):
+    exact = transcribe_and_score(dataset, tmp_path, "fake/exact")
+    half = transcribe_and_score(dataset, tmp_path, "fake/drop-half")
+    dirty = transcribe_and_score(dataset, tmp_path, "phatjmo/whisper-medium-hat", name="dirty")
+    plain = build_report([exact, half, dirty])
+    assert "paired_comparison" not in plain and "Paired comparison" not in render_markdown(plain)
+
+    report = build_report([exact, half, dirty], baseline="fake/exact")
+    (row,) = report["paired_comparison"]["differences"]  # the CMU-trained model is left out
+    assert row["model"] == "fake/drop-half" and row["wer_difference"] == score_run(half)["wer"]
+    assert "| fake/drop-half | +" in render_markdown(report) and "| more errors |" in render_markdown(report)
+    better = build_report([exact, half], baseline="fake/drop-half")
+    assert "| fewer errors |" in render_markdown(better)
+
+    capsys.readouterr()
+    assert main(["asr-report", str(exact), "--baseline", "no/such", "--output", str(tmp_path / "r")]) == 1
+    assert "expected one run of that model, found 0" in capsys.readouterr().err
+
+
+def test_registry_dates_each_fact():
+    assert model_facts("openai/whisper-tiny")["checked_on"] == "2026-11-21"
+    omni = model_facts("hf-audio/omniasr-llm-7b-v2")
+    assert (omni["license"], omni["trained_on_cmu"], omni["checked_on"]) == ("apache-2.0", "unknown", "2026-12-22")
+    assert model_facts("techniquea2z/omniasr-ctc-1b-v2-kreyol")["trained_on_cmu"] == "yes"
 
 
 def test_report_cli_writes_markdown_and_json(dataset, tmp_path, fake_backend, capsys):

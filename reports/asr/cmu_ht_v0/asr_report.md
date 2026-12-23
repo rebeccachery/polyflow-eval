@@ -23,6 +23,17 @@ Their model cards list CMU Haitian Creole recordings in training, so they may ha
 | phatjmo/whisper-medium-hat | 764M | apache-2.0 | 0.1 [0.0, 0.4] | 0.1 [0.0, 0.4] | 0.1 | 0.1 (607) | 0.95 / 1.20 | 0.098 | Tesla T4 |
 | jsbeaudry/Oswald-ASR-0.6-V2 | 0.6B (per name) | apache-2.0 | 4.6 [3.4, 6.5] | 2.0 [1.1, 3.5] | 4.4 | 4.4 (607) | 1.90 / 2.43 | 0.203 | Tesla T4 |
 
+## Paired comparison with facebook/mms-1b-all
+
+WER of each model minus WER of facebook/mms-1b-all, in points, on the same clips. Negative means fewer errors. The interval resamples the same speakers for both models; if it includes 0, this test set does not separate the two.
+
+| Model | WER difference [95% CI] | Reading |
+|---|---|---|
+| openai/whisper-large-v3-turbo | +36.3 [+34.2, +38.9] | more errors |
+| openai/whisper-large-v3 | +36.6 [+34.9, +37.7] | more errors |
+| openai/whisper-small | +70.6 [+67.2, +74.6] | more errors |
+| openai/whisper-tiny | +96.5 [+89.1, +104.4] | more errors |
+
 ## WER % by speaker region
 
 | Model | East of Haiti | North of Haiti | South of Haiti | West of Haiti |

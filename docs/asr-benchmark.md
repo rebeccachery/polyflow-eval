@@ -75,7 +75,7 @@ polyflow-eval transcribe data/exports/cmu_ht_v0.jsonl --backend whisper --model-
 # 3. Score each model, then build the table.
 polyflow-eval evaluate --model precomputed --predictions runs/asr/whisper-small/predictions.jsonl \
     --dataset data/exports/cmu_ht_v0.jsonl --split test --allow-unreviewed --output runs/asr/whisper-small/run
-polyflow-eval asr-report runs/asr/*/run --output reports/asr
+polyflow-eval asr-report runs/asr/*/run --output reports/asr --baseline facebook/mms-1b-all
 
 # 4. Optional: check 50 random test references by ear, then add the result to the report.
 polyflow-eval review listen --dataset data/external/cmu_ht_v0/tasks.jsonl \
@@ -84,7 +84,7 @@ polyflow-eval asr-report runs/asr/*/run --output reports/asr --spot-check data/r
     --decisions data/review/cmu_ht_v0.decisions.jsonl --spot-check-dataset data/external/cmu_ht_v0/tasks.jsonl
 ```
 
-- **`transcribe`** saves a transcript after every clip, so re-running the same command resumes. It records the model's resolved commit, decoding settings, hardware and library versions (`transcribe.json`), and the time per clip (`timing.jsonl`). It refuses to resume with different settings, or if the model's commit changed. Backends: `whisper` (language forced to Haitian Creole), `mms` (`hat` adapter), `qwen3-asr`. Output length is capped by clip length to stop runaway repetition.
+- **`transcribe`** saves a transcript after every clip, so re-running the same command resumes. It records the model's resolved commit, decoding settings, hardware and library versions (`transcribe.json`), and the time per clip (`timing.jsonl`). It refuses to resume with different settings, or if the model's commit changed. Backends: `whisper` (language forced to Haitian Creole), `mms` (`hat` adapter), `qwen3-asr`, `omniasr-ctc` (no language hint; the model takes none) and `omniasr-llm` (language set to Haitian Creole; needs transformers 5.24 or later). Output length is capped by clip length to stop runaway repetition.
 - **`evaluate`** reads `transcribe.json` for the model's name and version. It copies the timing files into the run, and refuses predictions made on a different dataset file.
 - **`asr-report`** recomputes everything from the runs:
   - WER and CER with 95% intervals from a **speaker bootstrap**: speakers are resampled, because test has only 15 speaker IDs.
@@ -92,10 +92,12 @@ polyflow-eval asr-report runs/asr/*/run --output reports/asr --spot-check data/r
   - WER on utterances without digits in the reference.
   - WER by region and by gender.
   - Failed, empty and runaway outputs, and the share of substitutions, deletions and insertions.
+  - With `--baseline MODEL`: each model's WER minus the baseline's, with a paired interval that resamples the same speakers for both. This can separate two models whose own intervals overlap. Models trained on CMU are left out.
   - Median and p90 latency, real-time factor and hardware.
 
   Models whose cards list CMU recordings in training are shown in a separate, not-comparable section (`asr/registry.py`). Unreviewed references are labelled.
 - **`review listen`** plays a seeded random sample of clips and records "right" or "wrong" as normal review decisions. The report turns them into a reference error rate with a Wilson 95% interval.
+- **Adding a model to the published table.** Run the [notebook](../notebooks/asr_benchmark_colab.ipynb), copy the model's folder into `runs/asr/cmu_ht_v0/transcripts/`, then run `make asr-report`. `runs/` is git-ignored, so add the new folder with `git add -f`. `make rescore` checks that the committed report matches the committed transcripts.
 - `export` now rewrites relative audio paths, so an exported dataset still finds its audio.
 
 ## Results: cmu_ht_v0 v0 (2026-12-03)
@@ -131,4 +133,5 @@ Two further models, `phatjmo/whisper-medium-hat` (0.1% WER) and `jsbeaudry/Oswal
 - **Two people share one speaker ID.** `cmu-ew` is a woman from the East (20 clips) and a man from the West (50 clips) with the same initials. The split is still speaker-disjoint, because merging keeps both in one split. But the bootstrap treats them as one speaker, so the intervals are slightly off, and the region and gender tables count 16 speakers. The speaker ID will include the gender/region code in v1.
 - **A lot of Bible text.** At least 181 of the 680 references (27%) are Bible verses; this count is a keyword match on words such as Seyè, Bondye and Izrayèl, so it is a lower bound. MMS was trained largely on recordings of Bible readings, so part of its lead may come from the text domain rather than from general Haitian Creole speech.
 - **Read speech from 2010, with 15 test speaker IDs.** This says little about conversational or noisy speech. Polyflow's own held-out recordings are the next test set.
-- **Contamination.** Only the two models above say they were trained on CMU data. The training data of the other models was not checked clip by clip.
+- **Contamination.** Only the two models above say they were trained on CMU data. The training data of the other models was not checked clip by clip. The four cut-off clips give a partial check: their references contain words that are not in the audio. whisper-medium-hat writes the missing ending on all four, which it could only know from the transcripts. MMS and Whisper large-v3 stop where the audio stops. Passing this check does not prove a model is clean: Oswald-ASR-0.6-V2 was trained on CMU and does not reproduce the endings.
+- **Not run: `techniquea2z/omniasr-ctc-1b-v2-kreyol`.** This Haitian Creole fine-tune of Omnilingual ASR was trained on 8.9 hours of CMU recordings, and its test split may differ from ours, so its score here would not be comparable.

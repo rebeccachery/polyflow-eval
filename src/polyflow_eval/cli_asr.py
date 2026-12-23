@@ -95,6 +95,8 @@ def add_parsers(sub) -> None:
     report.add_argument("runs", nargs="+", help="Evaluation run folders.")
     report.add_argument("--output", required=True, help="Folder for asr_report.md and asr_report.json.")
     report.add_argument("--dataset", help="Dataset file, if it moved since the runs were made.")
+    report.add_argument("--baseline", metavar="MODEL", help="Also compare every model with this one, clip by clip "
+                        "(paired WER difference), e.g. facebook/mms-1b-all.")
     report.add_argument("--spot-check", help="Sample file from 'review listen' (needs --decisions).")
     report.add_argument("--decisions", help="Review decisions file with the spot-check answers.")
     report.add_argument(
@@ -113,7 +115,7 @@ def _cmd_asr_report(args) -> int:
         return 2
     try:
         spot = spot_check(args.spot_check, args.decisions, args.spot_check_dataset) if args.spot_check else None
-        report = build_report(args.runs, args.dataset, spot)
+        report = build_report(args.runs, args.dataset, spot, args.baseline)
     except (OSError, ValueError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

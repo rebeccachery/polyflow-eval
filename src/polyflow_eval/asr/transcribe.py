@@ -120,7 +120,7 @@ def run_transcription(
     session = {
         "polyflow_eval_version": __version__,
         "resolved_revision": resolved,
-        "hardware": hardware_info(backend.device or backend.requested_device),
+        "hardware": hardware_info(backend.device or backend.requested_device, backend.gpu_count),
         "library_versions": backend.library_versions(),
         "load_seconds": load_seconds,
         "clips": len(todo),

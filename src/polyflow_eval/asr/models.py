@@ -12,6 +12,9 @@ Backends (all need ``pip install -e ".[asr-models]"``):
 - ``mms``: Meta's MMS-1b-all with its Haitian Creole adapter (``hat``).
 - ``qwen3-asr``: Qwen3-ASR checkpoints such as ``jsbeaudry/Oswald-ASR-0.6-V2``,
   prompted the way their model card shows.
+- ``omniasr-ctc``, ``omniasr-llm``: Meta's Omnilingual ASR, from the
+  Transformers-format checkpoints (``hf-audio/omniasr-*-v2``). The CTC models
+  take no language hint; the LLM models are told the language is Haitian Creole.
 
 The real model code paths need the model weights, so they are exercised by
 the Colab smoke run, not by the unit tests (which use a fake backend).
@@ -80,14 +83,15 @@ def resolve_revision(model_id: str, revision: Optional[str]) -> Optional[str]:
         return None
 
 
-def hardware_info(device: str) -> dict:
+def hardware_info(device: str, gpu_count: int = 1) -> dict:
     info = {"device": device, "machine": platform.machine(), "platform": platform.platform()}
     try:
         import torch
 
         info["torch"] = torch.__version__
         if device == "cuda" and torch.cuda.is_available():
-            info["gpu"] = torch.cuda.get_device_name(0)
+            name = torch.cuda.get_device_name(0)
+            info["gpu"] = name if gpu_count == 1 else f"{gpu_count}x {name}"
     except ImportError:
         pass
     return info
@@ -95,6 +99,7 @@ def hardware_info(device: str) -> dict:
 
 class ASRBackend(ABC):
     kind = "backend"
+    gpu_count = 1  # GPUs the loaded model is spread over
 
     def __init__(self, model_id: str, revision: Optional[str] = None, device: str = "auto",
                  batch_size: int = 1, num_beams: int = 1) -> None:
@@ -122,7 +127,7 @@ class ASRBackend(ABC):
 
     def library_versions(self) -> dict:
         versions = {}
-        for name in ("transformers", "torch", "huggingface_hub"):
+        for name in ("transformers", "torch", "huggingface_hub", "accelerate"):
             try:
                 versions[name] = __import__(name).__version__
             except ImportError:
@@ -247,8 +252,95 @@ class Qwen3ASRBackend(ASRBackend):
         return out
 
 
+def _omniasr_transformers(class_name: str):
+    tf = _transformers()
+    if not hasattr(tf, class_name):
+        raise ImportError(f"Omnilingual ASR needs transformers>=5.24 (installed: {tf.__version__})")
+    return tf
+
+
+class OmniASRCTCBackend(ASRBackend):
+    """Omnilingual ASR, CTC variant. Run in float32, as MMS is."""
+
+    kind = "omniasr-ctc"
+
+    def load(self) -> None:
+        tf = _omniasr_transformers("OmniASRForCTC")
+        import torch
+
+        self.device = pick_device(self.requested_device)
+        self.processor = tf.AutoProcessor.from_pretrained(self.model_id, revision=self.revision)
+        self.model = tf.OmniASRForCTC.from_pretrained(
+            self.model_id, revision=self.revision, dtype=torch.float32
+        ).to(self.device)
+        self.model.eval()
+
+    def settings(self) -> dict:
+        base = super().settings()
+        base.pop("max_new_tokens_rule")  # CTC: one output per frame, no generation
+        return {**base, "language": None, "decoding": "greedy CTC", "precision": "float32"}
+
+    def transcribe(self, clips: list[Clip]) -> list[str]:
+        audio = [load_audio(c.path) for c in clips]
+        inputs = self.processor(audio, sampling_rate=16000).to(self.device)
+        ids = self.model.generate(**inputs)
+        return [t.strip() for t in self.processor.decode(ids, skip_special_tokens=True)]
+
+
+class OmniASRLLMBackend(ASRBackend):
+    """Omnilingual ASR, LLM variant, with the language set to Haitian Creole.
+
+    On CUDA the weights are spread over the visible GPUs, so a model too big for
+    one free GPU can run on two. Spilling onto the CPU or disk is refused: it
+    would run, but far too slowly, and the recorded hardware would be wrong.
+    """
+
+    kind = "omniasr-llm"
+    language = "ht"
+
+    def load(self) -> None:
+        tf = _omniasr_transformers("OmniASRForConditionalGeneration")
+        import torch
+
+        self.device = pick_device(self.requested_device)
+        self.processor = tf.AutoProcessor.from_pretrained(self.model_id, revision=self.revision)
+        load = tf.OmniASRForConditionalGeneration.from_pretrained
+        if self.device == "cuda":
+            self.model = load(self.model_id, revision=self.revision, dtype=torch.float16, device_map="auto")
+            self.gpu_count = self._gpus_used(self.model.hf_device_map)
+        else:
+            self.model = load(self.model_id, revision=self.revision, dtype=torch.float32).to(self.device)
+        self.model.eval()
+
+    @staticmethod
+    def _gpus_used(device_map: dict) -> int:
+        places = {str(p) for p in device_map.values()}
+        if places & {"cpu", "disk"}:
+            raise ValueError("the model does not fit on the available GPU memory; use a larger GPU or two GPUs")
+        return len(places)
+
+    def settings(self) -> dict:
+        return {**super().settings(), "language": self.language, "precision": "float16 on cuda, else float32"}
+
+    def transcribe(self, clips: list[Clip]) -> list[str]:
+        import torch
+
+        audio = [load_audio(c.path) for c in clips]
+        inputs = self.processor.apply_transcription_request(
+            audio, language=[self.language] * len(clips), return_tensors="pt"
+        ).to(self.model.device, dtype=self.model.dtype)
+        with torch.inference_mode():
+            ids = self.model.generate(
+                **inputs, do_sample=False, num_beams=self.num_beams, max_new_tokens=max_new_tokens(clips)
+            )
+        new_tokens = ids[:, inputs["input_ids"].shape[1]:]
+        return [t.strip() for t in self.processor.decode(new_tokens, skip_special_tokens=True)]
+
+
 BACKENDS: dict[str, type[ASRBackend]] = {
     WhisperBackend.kind: WhisperBackend,
     MMSBackend.kind: MMSBackend,
     Qwen3ASRBackend.kind: Qwen3ASRBackend,
+    OmniASRCTCBackend.kind: OmniASRCTCBackend,
+    OmniASRLLMBackend.kind: OmniASRLLMBackend,
 }

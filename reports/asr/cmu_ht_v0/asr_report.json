@@ -979,5 +979,42 @@
         "sessions": 2
       }
     }
-  ]
+  ],
+  "paired_comparison": {
+    "baseline": "facebook/mms-1b-all",
+    "differences": [
+      {
+        "model": "openai/whisper-large-v3-turbo",
+        "wer_difference": 0.36303,
+        "ci95": [
+          0.341501,
+          0.389106
+        ]
+      },
+      {
+        "model": "openai/whisper-large-v3",
+        "wer_difference": 0.365513,
+        "ci95": [
+          0.348671,
+          0.376878
+        ]
+      },
+      {
+        "model": "openai/whisper-small",
+        "wer_difference": 0.706038,
+        "ci95": [
+          0.672073,
+          0.745719
+        ]
+      },
+      {
+        "model": "openai/whisper-tiny",
+        "wer_difference": 0.96469,
+        "ci95": [
+          0.890795,
+          1.044249
+        ]
+      }
+    ]
+  }
 }

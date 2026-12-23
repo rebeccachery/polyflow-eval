@@ -29,7 +29,7 @@ The test split of the [CMU Haitian Creole corpus](https://huggingface.co/dataset
 Confidence intervals come from a speaker bootstrap: speakers are resampled, not utterances. Text is lowercased and punctuation removed before scoring; accents are kept.
 
 **What it shows**
-- **The only strong open model can't be used commercially.** MMS gets a third of Whisper's error rate, but its license is non-commercial.
+- **The strongest open model we tested can't be used commercially.** MMS gets a third of Whisper's error rate, but its license is non-commercial. Meta's newer Omnilingual ASR (Apache-2.0) also supports Haitian Creole and has not been tested here yet.
 - **Whisper large-v3 and large-v3-turbo are statistically tied**, and turbo is about 3.3× faster on the same GPU.
 - **Much of Whisper's error is spelling.** It writes Haitian Creole with French-style spelling ("mette" for "mete") and splits words differently. Ignoring accents alone lowers its WER by about 7 points.
 - **Two public models score 0.1% and 4.6% WER, but their model cards list CMU recordings in training.** They are reported separately as not comparable. A benchmark that didn't check this would rank them first.
@@ -120,7 +120,7 @@ runs/asr/             committed model transcripts for the ASR benchmark
 reports/asr/          the committed ASR benchmark report
 examples/             committed demo reports (speech/language and agent)
 configs/              evaluation and demo configs
-notebooks/            Colab notebook that runs the ASR models
+notebooks/            Colab/Kaggle notebook that runs the ASR models
 docs/                 detailed documentation
 ```
 
